@@ -3,7 +3,9 @@
 GOLANGCI_LINT_VERSION := v$(shell jq -r '.["golangci-lint"].version' .tool-versions.json)
 GIT_HOOKS_DIR := $(shell git rev-parse --git-path hooks)
 
-all: install-hooks tidy generate fmt lint test build
+all: install-hooks
+	@$(MAKE) --no-print-directory -j1 tidy generate fmt
+	@$(MAKE) --no-print-directory -j --output-sync lint test build
 
 install-hooks:
 	@mkdir -p $(GIT_HOOKS_DIR)
