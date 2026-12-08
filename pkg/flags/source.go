@@ -3,6 +3,7 @@ package flags
 import (
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/pasataleo/go-config/pkg/config"
@@ -66,6 +67,9 @@ func (s *Source) Assign(_ *config.Config, path reflectx.Path, value reflect.Valu
 		if len(vals) > 0 {
 			return true, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "cannot set both --%s and --no-%s", tag, tag), "path", path)
 		}
+		if slices.ContainsFunc(negVals, isGiven) {
+			return true, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "--no-%s takes no value", tag), "path", path)
+		}
 		reflectx.Unpack(value).SetBool(false)
 		return true, nil
 	}
@@ -122,4 +126,8 @@ func Find(v interface{}) map[string]Flag {
 // the "flag" struct tag to match fields to flag names.
 func Assign(values map[string][]string, v interface{}) error {
 	return config.Assign(NewSource(values), v)
+}
+
+func isGiven(value string) bool {
+	return value != ""
 }

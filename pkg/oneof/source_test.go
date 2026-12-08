@@ -18,7 +18,7 @@ import (
 func assign(t *testing.T, args []string, v interface{}, claiming ...config.Source) error {
 	t.Helper()
 
-	_, values := flags.Parse(args)
+	_, values := flags.Parse(args, flags.Find(v))
 	sources := []config.Source{new(oneof.Source), flags.NewSource(values)}
 	sources = append(sources, claiming...)
 	sources = append(sources, new(required.Source))
@@ -163,7 +163,7 @@ func TestAssign_acrossModules(t *testing.T) {
 
 // What one Assign records is gone by the next.
 func TestAssign_configIsReusable(t *testing.T) {
-	_, values := flags.Parse(nil)
+	_, values := flags.Parse(nil, nil)
 	cfg := config.New(new(oneof.Source), flags.NewSource(values), new(required.Source))
 
 	testingx.Call(t, errorsx.ErrorCode, cfg.Assign(new(listen))).Equal(config.MissingValue)

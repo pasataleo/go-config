@@ -20,7 +20,7 @@ type Config struct {
 }
 
 var cfg Config
-args, values := flags.Parse(os.Args[1:])
+args, values := flags.Parse(os.Args[1:], flags.Find(&cfg))
 
 c := config.New(
     flags.NewSource(values),  // highest priority
@@ -71,10 +71,10 @@ for _, target := range cfg.AdditionalTargets() {
 
 Parses CLI flags and populates fields via the `flag` struct tag.
 
-- Supports `--flag value`, `--flag=value`, `-f value`
-- Boolean negation with `--no-flag`
+- Supports `--flag value`, `--flag=value`, `-f value`; a boolean flag takes a value only as `--flag=value`
+- Boolean negation with `--no-flag`, which takes no value
 - `--` terminates flag parsing
-- `flags.Parse(args)` — parse arguments into remaining args and flag values
+- `flags.Parse(args, known)` — parse arguments into remaining args and flag values; `known`, from `flags.Find`, says which flags are booleans, so the argument after one stays positional. A flag missing from `known` takes the argument after it as its value
 - `flags.NewSource(values)` — create a source from parsed values
 - `source.Validate(flags)` — check for unknown flags
 

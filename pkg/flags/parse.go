@@ -1,60 +1,59 @@
 package flags
 
-import "strings"
+import (
+	"reflect"
+	"strings"
 
-// Parse parses the arguments and extracts any flags from them, returning the remaining arguments and the flag
-// values keyed by flag name.
-func Parse(args []string) ([]string, map[string][]string) {
+	"github.com/pasataleo/go-reflectx/pkg/reflectx"
+)
+
+func Parse(args []string, known map[string]Flag) ([]string, map[string][]string) {
+	booleans := booleanNames(known)
 	values := make(map[string][]string)
 	var remainingArgs []string
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 
-		// "--" signals the end of flags; everything after is positional.
 		if arg == "--" {
 			remainingArgs = append(remainingArgs, args[i:]...)
 			break
 		}
 
-		if isFlagName(arg) {
-			// It's a flag
-			flagName := ""
-			flagValue := ""
-
-			// Remove prefix
-			if strings.HasPrefix(arg, "--") {
-				flagName = arg[2:]
-			} else {
-				flagName = arg[1:]
-			}
-
-			// Check for equals sign
-			if strings.Contains(flagName, "=") {
-				parts := strings.SplitN(flagName, "=", 2)
-				flagName = parts[0]
-				flagValue = parts[1]
-			} else {
-				// Check next argument for value
-				if i+1 < len(args) && !isFlagName(args[i+1]) {
-					flagValue = args[i+1]
-					i++ // Skip the next argument as it's the value
-				} else {
-					flagValue = ""
-				}
-			}
-
-			values[flagName] = append(values[flagName], flagValue)
-		} else {
-			// Not a flag, preserve it
+		if !isFlagName(arg) {
 			remainingArgs = append(remainingArgs, arg)
+			continue
 		}
+
+		flagName, flagValue, hasValue := strings.Cut(trimDashes(arg), "=")
+		if !hasValue && !booleans[flagName] && i+1 < len(args) && !isFlagName(args[i+1]) {
+			flagValue = args[i+1]
+			i++
+		}
+		values[flagName] = append(values[flagName], flagValue)
 	}
 
 	return remainingArgs, values
 }
 
-// isFlagName judges whether a string is a valid flag name.
+func booleanNames(known map[string]Flag) map[string]bool {
+	names := make(map[string]bool, 2*len(known))
+	for _, flag := range known {
+		if flag.Type != nil && reflectx.UnpackType(flag.Type).Kind() == reflect.Bool {
+			names[flag.Name] = true
+			names["no-"+flag.Name] = true
+		}
+	}
+	return names
+}
+
+func trimDashes(arg string) string {
+	if name, ok := strings.CutPrefix(arg, "--"); ok {
+		return name
+	}
+	return arg[1:]
+}
+
 func isFlagName(name string) bool {
 	if strings.HasPrefix(name, "--") {
 		return len(name) > 2

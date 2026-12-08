@@ -190,3 +190,11 @@ func TestAssign_leavesUnsetFieldsToLaterSources(t *testing.T) {
 		testingx.Call(t, config.New(NewSource(nil), new(required.Source)).Assign, in).ErrorCode(config.MissingValue)
 	})
 }
+
+func TestAssign_negatedFlagWithValue(t *testing.T) {
+	in := &struct {
+		On bool `flag:"on"`
+	}{}
+
+	testingx.Call(t, Assign, map[string][]string{"no-on": {"x"}}, in).ErrorContains("--no-on takes no value")
+}

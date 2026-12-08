@@ -1,6 +1,7 @@
 package flags
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/pasataleo/go-testingx/pkg/testingx"
@@ -9,6 +10,7 @@ import (
 func TestParse(t *testing.T) {
 	tcs := map[string]struct {
 		args     []string
+		known    map[string]Flag
 		wantVals map[string][]string
 		wantArgs []string
 	}{
@@ -64,6 +66,36 @@ func TestParse(t *testing.T) {
 			},
 			wantArgs: nil,
 		},
+		"bool_flag_leaves_next_argument_positional": {
+			args:     []string{"--verbose", "pos"},
+			known:    map[string]Flag{"Verbose": {Name: "verbose", Type: reflect.TypeFor[bool]()}},
+			wantVals: map[string][]string{"verbose": {""}},
+			wantArgs: []string{"pos"},
+		},
+		"negated_bool_flag_leaves_next_argument_positional": {
+			args:     []string{"--no-verbose", "pos"},
+			known:    map[string]Flag{"Verbose": {Name: "verbose", Type: reflect.TypeFor[bool]()}},
+			wantVals: map[string][]string{"no-verbose": {""}},
+			wantArgs: []string{"pos"},
+		},
+		"bool_flag_with_equals": {
+			args:     []string{"--verbose=false", "pos"},
+			known:    map[string]Flag{"Verbose": {Name: "verbose", Type: reflect.TypeFor[bool]()}},
+			wantVals: map[string][]string{"verbose": {"false"}},
+			wantArgs: []string{"pos"},
+		},
+		"pointer_bool_flag_leaves_next_argument_positional": {
+			args:     []string{"-v", "pos"},
+			known:    map[string]Flag{"Verbose": {Name: "v", Type: reflect.TypeFor[*bool]()}},
+			wantVals: map[string][]string{"v": {""}},
+			wantArgs: []string{"pos"},
+		},
+		"known_non_bool_flag_takes_next_argument": {
+			args:     []string{"--port", "8080", "pos"},
+			known:    map[string]Flag{"Port": {Name: "port", Type: reflect.TypeFor[int]()}},
+			wantVals: map[string][]string{"port": {"8080"}},
+			wantArgs: []string{"pos"},
+		},
 		"mixed": {
 			args: []string{"pos1", "--flag", "value", "pos2"},
 			wantVals: map[string][]string{
@@ -74,7 +106,7 @@ func TestParse(t *testing.T) {
 	}
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
-			testingx.Call(t, Parse, tc.args).
+			testingx.Call(t, Parse, tc.args, tc.known).
 				Equal(tc.wantVals).
 				Equal(tc.wantArgs)
 		})

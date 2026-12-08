@@ -21,6 +21,8 @@
 - A module that installs itself panics with `ModuleCycle` instead of recursing until it runs out of memory.
 - `inject:""` matches by type and requires a binding, rather than looking for a binding tagged with the empty string.
 - `Find` strips `;optional` from an `inject` tag before looking up the binding.
+- A boolean flag, or its `--no-` form, no longer takes the argument after it as its value.
+- `--no-<flag>=value` is an error instead of being ignored.
 
 <!--
 ## SECURITY
@@ -38,6 +40,8 @@ Functionality that will be removed in a future release.
 - A module's bindings no longer outlive the `Assign` that installed them.
 - `inject.Module.Install` is given the scope the module was found in rather than the injector.
 - `inject.Source.Register` panics on any source other than the one `inject.New` returned.
+- `flags.Parse` takes the known flags as a second argument.
+- A boolean flag takes a value only as `--flag=value`: `--flag false` leaves `false` as a positional argument.
 
 ## UPGRADE NOTES
 
@@ -45,6 +49,7 @@ Functionality that will be removed in a future release.
 - A tag bound by two modules at different levels now shadows instead of panicking.
 - Call `Register` on the injector `inject.New` returned, before the first `Assign`; a module that needs another module declares it as a field rather than registering it from `Install`.
 - A module that keeps the `Source` its `Install` was given must not bind into it after that `Assign` returns: the scope ends with it.
+- Pass `flags.Find(&cfg)` to `flags.Parse`, so it knows which flags are booleans.
 
 # v0.1.0
 
