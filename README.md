@@ -134,12 +134,12 @@ A type that implements `StringSettable` or `encoding.TextUnmarshaler` is always 
 
 ### `args`
 
-Populates fields from positional arguments via the `arg` struct tag. The tag gives the argument's name, for help text and error messages; its position is its place among the struct's `arg` fields, in declaration order.
+Populates fields from positional arguments via the `arg` struct tag. The tag gives the argument's index, from 0, as a flag's tag gives its name: `arg:"0"` takes the first argument. The name help text and error messages use is the field's, in kebab-case, so `BaseRef` is `base-ref`; `arg:"0;source"` names it `source` instead.
 
 ```go
 type Copy struct {
-    Src       string `arg:"src" required:"src" usage:"file to copy"`
-    Dst       string `arg:"dst" required:"dst" usage:"where to copy it"`
+    Src       string `arg:"0" required:"src" usage:"file to copy"`
+    Dst       string `arg:"1" required:"dst" usage:"where to copy it"`
     Mode      string `flag:"mode" default:"0644"`
     Recursive bool   `flag:"recursive"`
 }
@@ -159,14 +159,13 @@ Arguments reuse what flags already have:
 
 - An argument is optional unless it is marked `required`, and a missing required argument gives the `required` error. `default` fills an optional one that wasn't given, and a pointer stays `nil`.
 - Each word is converted as a flag's value is: `app resize 800 abc` fails with `unable to read height: failed to parse "abc"; uint required`.
-- A slice of settable elements takes all the remaining arguments, and `required` on it means at least one. A type that implements `StringSettable` is one argument, even if it is a slice underneath.
-- Arguments left over once every `arg` field has taken its own, which can't happen when the last field is a slice, are not an error to the source. `Unclaimed()` returns them: every argument before `Assign` or when the walk reached no `arg` fields, and the rest once it has, so the program decides: reject them, as flags reject unknown names, or read them itself. `args.Assign(values, v)` rejects them, failing with `too many arguments`.
+- A slice of settable elements takes the argument at its index and all those after it, and `required` on it means at least one. A type that implements `StringSettable` is one argument, even if it is a slice underneath.
+- Arguments past the highest index, which can't happen when that argument is a slice, are not an error to the source. `source.Validate(args.Find(v))` returns them, as `flags.Source.Validate` returns unknown flags, so the program decides: reject them, or read them itself. `args.Assign(values, v)` rejects them, failing with `too many arguments`.
 - The first `--` ends flags, as `flags.Parse` leaves it in the arguments it returns, so it isn't an argument: `app run web -- -v x` gives `web`, `-v` and `x`. A later `--` is an ordinary argument.
-- Only `arg` fields count towards an argument's position. Flags between them don't change it, and fields from embedded structs count in the order the walk reaches them. Grouping argument fields together reads better, but mixing them with other fields works.
+- An argument's position is its index alone, so where the field is declared, and what sits between argument fields, doesn't matter.
+- Assigning is a lookup, as it is for flags, so every `Assign` reads the same arguments: assigning two structs that both declare index 0 gives both the first argument, in either order. Two fields can share an index if they share a name.
 
-`args` has to come before any source that could claim an `arg` field, since it counts positions as the walk hands it each one. Put it first, or straight after `oneof`. It records its progress in `cfg.Data()` under `args.Key`.
-
-`args.Find(v)` returns the arguments in position order, each with its path, name, type and whether it is required or repeated. It panics on a struct that can't be parsed unambiguously: an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
+`args.Find(v)` returns the arguments in index order, each with its path, index, name, type and whether it is required or repeated. It panics on a struct that can't be parsed unambiguously: a tag that doesn't start with an index, a gap in the indices, two names for one index, an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
 
 ### `env`
 

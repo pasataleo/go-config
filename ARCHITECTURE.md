@@ -12,9 +12,9 @@ Whether a field takes one value or many is decided by its type alone, in `config
 
 ## Positional arguments
 
-A source is handed one field at a time and never sees the struct, so `args` can't know an argument's position up front. It counts instead: each `arg` field the walk hands it takes the next position. The count lives in `cfg.Data()`, which is created per outermost `Assign`, so a second `Assign` starts again from the first argument, and `Finish` reads it to record the arguments nothing took.
+A source is handed one field at a time and never sees the struct, so an argument's position comes from its own tag, `arg:"0"`, rather than from its place among the others. That makes assigning a lookup, as it is for flags: the source keeps no state between fields or between `Assign`s, and any number of structs can read the same arguments, in any order. Help still needs the whole layout, which `args.Find` builds from every field's index and checks for gaps and conflicts.
 
-The source reports leftovers through `Unclaimed` rather than failing on them, as `flags.Source.Validate` reports unknown flags. Whether an extra argument is a mistake depends on the program: a command may pass the rest on to something else. So the caller decides, and `args.Assign`, which has no caller to ask, rejects them.
+The source reports leftovers through `Validate` rather than failing on them, as `flags.Source.Validate` reports unknown flags, and like it compares what was given against what `Find` found, so it doesn't depend on any `Assign` having run. Whether an extra argument is a mistake depends on the program: a command may pass the rest on to something else. So the caller decides, and `args.Assign`, which has no caller to ask, rejects them.
 
 `flags.Parse` leaves the `--` that ended its flags in the arguments it returns, so its caller can see where flags stopped. `NewSource` is where it stops mattering: the source drops the first `--` once, when it is built, and counts positions and reports leftovers without it. Doing it anywhere later would mean deciding again which `--` was the separator, and a caller that strips a leading one first would leave a literal `--` behind to be mistaken for it.
 

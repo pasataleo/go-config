@@ -4,43 +4,34 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-errorsx/pkg/errorsx"
 	"github.com/pasataleo/go-reflectx/pkg/reflectx"
 )
 
-const Key = "args"
-
-var (
-	_ config.Source   = (*Source)(nil)
-	_ config.Finisher = (*Source)(nil)
-)
+var _ config.Source = (*Source)(nil)
 
 type Source struct {
-	values    []string
-	unclaimed []string
+	values []string
 }
 
 type Arg struct {
 	Path     string
+	Index    int
 	Name     string
 	Type     reflect.Type
 	Required bool
 	Repeated bool
 }
 
-type progress struct {
-	next int
-}
-
 const separator = "--"
 
 func NewSource(values []string) *Source {
-	source := &Source{values: withoutSeparator(values)}
-	source.unclaimed = source.from(0)
-	return source
+	return &Source{values: withoutSeparator(values)}
 }
 
 func withoutSeparator(values []string) []string {
@@ -51,26 +42,23 @@ func withoutSeparator(values []string) []string {
 	return slices.Concat(values[:at], values[at+1:])
 }
 
-func (s *Source) from(claimed int) []string {
-	if claimed >= len(s.values) {
-		return nil
-	}
-	return s.values[claimed:]
-}
-
 func (s *Source) Name() string {
 	return "args"
 }
 
 func (s *Source) Find(_ *config.Config, path reflectx.Path, value reflect.Value, field reflect.StructField) (interface{}, error) {
-	name, ok := field.Tag.Lookup("arg")
+	t, ok, err := parseTag(field)
 	if !ok {
 		return nil, nil
+	}
+	if err != nil {
+		return nil, errorsx.Annotate(err, "path", path)
 	}
 	_, required := field.Tag.Lookup("required")
 	arg := Arg{
 		Path:     path.String(),
-		Name:     name,
+		Index:    t.index,
+		Name:     t.name,
 		Type:     value.Type(),
 		Required: required,
 		Repeated: config.IsRepeated(value.Type()),
@@ -81,58 +69,95 @@ func (s *Source) Find(_ *config.Config, path reflectx.Path, value reflect.Value,
 	return arg, nil
 }
 
-func (s *Source) Assign(cfg *config.Config, path reflectx.Path, value reflect.Value, field reflect.StructField) (bool, error) {
-	name, ok := field.Tag.Lookup("arg")
+func (s *Source) Assign(_ *config.Config, path reflectx.Path, value reflect.Value, field reflect.StructField) (bool, error) {
+	t, ok, err := parseTag(field)
 	if !ok {
 		return false, nil
 	}
+	if err != nil {
+		return false, errorsx.Annotate(err, "path", path)
+	}
 
-	values := s.claim(stateOf(cfg), config.IsRepeated(field.Type))
+	values := s.at(t.index, config.IsRepeated(field.Type))
 	if len(values) == 0 {
 		return false, nil
 	}
 
-	err := config.SetStrings(value, values)
+	err = config.SetStrings(value, values)
 	if err == nil {
 		return true, nil
 	}
 	var errs error
 	for _, err := range errorsx.Errors(err) {
-		errs = errorsx.Append(errs, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "unable to read %s: %s", name, err), "path", path))
+		errs = errorsx.Append(errs, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "unable to read %s: %s", t.name, err), "path", path))
 	}
 	return true, errs
 }
 
-func (s *Source) Finish(cfg *config.Config) error {
-	claimed := 0
-	if state, ok := cfg.Data()[Key].(*progress); ok {
-		claimed = state.next
+func (s *Source) Validate(args []Arg) []string {
+	taken := 0
+	if len(args) > 0 {
+		last := args[len(args)-1]
+		if last.Repeated {
+			return nil
+		}
+		taken = last.Index + 1
 	}
-	s.unclaimed = s.from(claimed)
-	return nil
+	if taken >= len(s.values) {
+		return nil
+	}
+	return s.values[taken:]
 }
 
-func (s *Source) Unclaimed() []string {
-	return s.unclaimed
-}
-
-func (s *Source) claim(state *progress, repeated bool) []string {
-	start := min(state.next, len(s.values))
+func (s *Source) at(index int, repeated bool) []string {
+	if index >= len(s.values) {
+		return nil
+	}
 	if repeated {
-		state.next = len(s.values)
-		return s.values[start:]
+		return s.values[index:]
 	}
-	state.next++
-	return s.values[start:min(state.next, len(s.values))]
+	return s.values[index : index+1]
 }
 
-func stateOf(cfg *config.Config) *progress {
-	state, ok := cfg.Data()[Key].(*progress)
+type tag struct {
+	index int
+	name  string
+}
+
+func parseTag(field reflect.StructField) (tag, bool, error) {
+	value, ok := field.Tag.Lookup("arg")
 	if !ok {
-		state = new(progress)
-		cfg.Data()[Key] = state
+		return tag{}, false, nil
 	}
-	return state
+	index, name, named := strings.Cut(value, ";")
+	position, err := strconv.Atoi(index)
+	if err != nil || position < 0 {
+		return tag{}, true, errorsx.Newf(errorsx.Unknown, nil, "arg tag %q doesn't start with an index, such as \"0\" or \"0;name\"", value)
+	}
+	if !named {
+		name = kebab(field.Name)
+	}
+	return tag{index: position, name: name}, true, nil
+}
+
+func kebab(name string) string {
+	runes := []rune(name)
+	var b strings.Builder
+	for i, r := range runes {
+		if i > 0 && unicode.IsUpper(r) && wordStarts(runes, i) {
+			b.WriteRune('-')
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+func wordStarts(runes []rune, i int) bool {
+	previous := runes[i-1]
+	if unicode.IsLower(previous) || unicode.IsDigit(previous) {
+		return true
+	}
+	return unicode.IsUpper(previous) && i+1 < len(runes) && unicode.IsLower(runes[i+1])
 }
 
 func Find(v interface{}) []Arg {
@@ -149,28 +174,45 @@ func Find(v interface{}) []Arg {
 	if err != nil {
 		panic(fmt.Sprintf("%-v", err))
 	}
-	if err := validate(found); err != nil {
+	layout, err := layoutOf(found)
+	if err != nil {
 		panic(err.Error())
 	}
-	return found
+	return layout
 }
 
-func validate(found []Arg) error {
-	for i, arg := range found {
-		if arg.Repeated && i < len(found)-1 {
-			return fmt.Errorf("repeated argument %q must be the last argument, but %q follows it", arg.Name, found[i+1].Name)
+func layoutOf(found []Arg) ([]Arg, error) {
+	slices.SortStableFunc(found, func(a, b Arg) int { return a.Index - b.Index })
+	var layout []Arg
+	for _, arg := range found {
+		if len(layout) > 0 && layout[len(layout)-1].Index == arg.Index {
+			previous := &layout[len(layout)-1]
+			if previous.Name != arg.Name {
+				return nil, fmt.Errorf("arguments %q and %q both take index %d", previous.Name, arg.Name, arg.Index)
+			}
+			previous.Required = previous.Required || arg.Required
+			continue
 		}
-		if arg.Required && i > 0 && !found[i-1].Required {
-			return fmt.Errorf("required argument %q follows optional argument %q", arg.Name, found[i-1].Name)
+		layout = append(layout, arg)
+	}
+	for i, arg := range layout {
+		if arg.Index != i {
+			return nil, fmt.Errorf("argument %q takes index %d, but no argument takes index %d", arg.Name, arg.Index, i)
+		}
+		if arg.Repeated && i < len(layout)-1 {
+			return nil, fmt.Errorf("repeated argument %q must be the last argument, but %q follows it", arg.Name, layout[i+1].Name)
+		}
+		if arg.Required && i > 0 && !layout[i-1].Required {
+			return nil, fmt.Errorf("required argument %q follows optional argument %q", arg.Name, layout[i-1].Name)
 		}
 	}
-	return nil
+	return layout, nil
 }
 
 func Assign(values []string, v interface{}) error {
 	source := NewSource(values)
 	err := config.Assign(source, v)
-	if unclaimed := source.Unclaimed(); len(unclaimed) > 0 {
+	if unclaimed := source.Validate(Find(v)); len(unclaimed) > 0 {
 		err = errorsx.Append(err, tooMany(unclaimed))
 	}
 	return err

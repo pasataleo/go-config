@@ -16,23 +16,23 @@ import (
 )
 
 type build struct {
-	Project string `arg:"project" default:"." usage:"project directory"`
+	Project string `arg:"0" default:"." usage:"project directory"`
 }
 
 type sizeDiff struct {
-	Base string `arg:"base" required:"base"`
-	Head string `arg:"head" required:"head"`
+	Base string `arg:"0" required:"base"`
+	Head string `arg:"1" required:"head"`
 }
 
 type resize struct {
-	Width  uint    `arg:"width" required:"width"`
-	Height uint    `arg:"height" required:"height"`
-	Scale  float64 `arg:"scale" default:"1.0"`
+	Width  uint    `arg:"0" required:"width"`
+	Height uint    `arg:"1" required:"height"`
+	Scale  float64 `arg:"2" default:"1.0"`
 }
 
 type tail struct {
-	File  string `arg:"file" required:"file"`
-	Lines *int   `arg:"lines"`
+	File  string `arg:"0" required:"file"`
+	Lines *int   `arg:"1"`
 }
 
 type tags []string
@@ -43,29 +43,29 @@ func (t *tags) SetString(s string) error {
 }
 
 type label struct {
-	Issue int  `arg:"issue" required:"issue"`
-	Tags  tags `arg:"tags" required:"tags"`
+	Issue int  `arg:"0" required:"issue"`
+	Tags  tags `arg:"1" required:"tags"`
 }
 
 type env struct {
-	Command string   `arg:"command" required:"command"`
-	Vars    []string `arg:"vars"`
+	Command string   `arg:"0" required:"command"`
+	Vars    []string `arg:"1"`
 }
 
 type copyCmd struct {
-	Src       string `arg:"src" required:"src"`
+	Src       string `arg:"0" required:"src"`
 	Mode      string `flag:"mode" default:"0644"`
 	Recursive bool   `flag:"recursive"`
-	Dst       string `arg:"dst" required:"dst"`
+	Dst       string `arg:"1" required:"dst"`
 }
 
 type Paths struct {
-	Src string `arg:"src" required:"src"`
+	Src string `arg:"0" required:"src"`
 }
 
 type embedded struct {
 	Paths
-	Dst string `arg:"dst" required:"dst"`
+	Dst string `arg:"1" required:"dst"`
 }
 
 type noArgs struct {
@@ -183,7 +183,7 @@ func TestAssign(t *testing.T) {
 			source := NewSource(tc.values)
 			testingx.Call(t, newConfig(source, tc.flags).Assign, tc.in).NoError()
 			testingx.Capture(t, tc.in).Equal(tc.want)
-			testingx.Capture(t, source.Unclaimed()).Equal(tc.unclaimed)
+			testingx.Capture(t, source.Validate(Find(tc.in))).Equal(tc.unclaimed)
 		})
 	}
 }
@@ -207,7 +207,7 @@ func TestAssign_errors(t *testing.T) {
 		"repeated_needs_one_when_required": {
 			values: nil,
 			in: new(struct {
-				Files []string `arg:"files" required:"files"`
+				Files []string `arg:"0" required:"files"`
 			}),
 			want: "required value not set: files",
 		},
@@ -233,24 +233,49 @@ func TestAssignFunc_tooManyWithoutArgFields(t *testing.T) {
 	testingx.Call(t, Assign, []string{"anything"}, new(noArgs)).ErrorContains("too many arguments: anything")
 }
 
-func TestUnclaimed_beforeAssign(t *testing.T) {
-	testingx.Call(t, NewSource([]string{"a", "--", "b"}).Unclaimed).Equal([]string{"a", "b"})
+func TestValidate(t *testing.T) {
+	tcs := map[string]struct {
+		values []string
+		in     interface{}
+		want   []string
+	}{
+		"no_arguments_declared":   {values: []string{"a", "--", "b"}, in: new(noArgs), want: []string{"a", "b"}},
+		"nothing_given":           {in: new(noArgs)},
+		"fewer_than_declared":     {values: []string{"a"}, in: new(sizeDiff)},
+		"as_many_as_declared":     {values: []string{"a", "b"}, in: new(sizeDiff)},
+		"more_than_declared":      {values: []string{"a", "b", "c"}, in: new(sizeDiff), want: []string{"c"}},
+		"repeated_takes_the_rest": {values: []string{"run", "a", "b"}, in: new(env)},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.Call(t, NewSource(tc.values).Validate, Find(tc.in)).Equal(tc.want)
+		})
+	}
 }
 
-func TestUnclaimed_beforeAssignWithNone(t *testing.T) {
-	testingx.Call(t, NewSource(nil).Unclaimed).Equal([]string(nil))
+func TestAssign_repeatable(t *testing.T) {
+	source := NewSource([]string{"a", "b"})
+	cfg := newConfig(source, nil)
+	first, second := new(sizeDiff), new(struct {
+		Head string `arg:"1"`
+	})
+
+	testingx.Call(t, cfg.Assign, second).NoError()
+	testingx.Call(t, cfg.Assign, first).NoError()
+	testingx.Call(t, cfg.Assign, second).NoError()
+	testingx.Capture(t, []interface{}{first.Base, first.Head, second.Head}).Equal([]interface{}{"a", "b", "b"})
 }
 
 func TestFind(t *testing.T) {
 	testingx.Call(t, Find, new(copyCmd)).Equal([]Arg{
-		{Path: "Src", Name: "src", Type: reflect.TypeFor[string](), Required: true},
-		{Path: "Dst", Name: "dst", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Src", Index: 0, Name: "src", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Dst", Index: 1, Name: "dst", Type: reflect.TypeFor[string](), Required: true},
 	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 
 	testingx.Call(t, Find, new(env)).Equal([]Arg{
-		{Path: "Command", Name: "command", Type: reflect.TypeFor[string](), Required: true},
-		{Path: "Vars", Name: "vars", Type: reflect.TypeFor[[]string](), Repeated: true},
+		{Path: "Command", Index: 0, Name: "command", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Vars", Index: 1, Name: "vars", Type: reflect.TypeFor[[]string](), Repeated: true},
 	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 }
@@ -262,21 +287,47 @@ func TestFind_invalid(t *testing.T) {
 	}{
 		"optional_before_required": {
 			in: new(struct {
-				A string `arg:"a"`
-				B string `arg:"b" required:"b"`
+				A string `arg:"0"`
+				B string `arg:"1" required:"b"`
 			}),
 			want: `required argument "b" follows optional argument "a"`,
 		},
 		"repeated_not_last": {
 			in: new(struct {
-				A []string `arg:"a"`
-				B string   `arg:"b"`
+				A []string `arg:"0"`
+				B string   `arg:"1"`
 			}),
 			want: `repeated argument "a" must be the last argument, but "b" follows it`,
 		},
+		"gap": {
+			in: new(struct {
+				A string `arg:"0"`
+				C string `arg:"2"`
+			}),
+			want: `argument "c" takes index 2, but no argument takes index 1`,
+		},
+		"same_index_different_names": {
+			in: new(struct {
+				A string `arg:"0"`
+				B string `arg:"0"`
+			}),
+			want: `arguments "a" and "b" both take index 0`,
+		},
+		"no_index": {
+			in: new(struct {
+				A string `arg:"a"`
+			}),
+			want: `arg tag "a" doesn't start with an index`,
+		},
+		"negative_index": {
+			in: new(struct {
+				A string `arg:"-1"`
+			}),
+			want: `arg tag "-1" doesn't start with an index`,
+		},
 		"not_settable": {
 			in: new(struct {
-				A map[string]string `arg:"a"`
+				A map[string]string `arg:"0"`
 			}),
 			want: `"map[string]string" can't set from string`,
 		},
@@ -290,4 +341,50 @@ func TestFind_invalid(t *testing.T) {
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+func TestFind_names(t *testing.T) {
+	in := new(struct {
+		BaseRef    string `arg:"0"`
+		HTTPServer string `arg:"1"`
+		File2      string `arg:"2"`
+		Src        string `arg:"3;source"`
+	})
+
+	names := []string{}
+	for _, arg := range Find(in) {
+		names = append(names, arg.Name)
+	}
+	testingx.Capture(t, names).Equal([]string{"base-ref", "http-server", "file2", "source"})
+}
+
+func TestFind_orderedByIndex(t *testing.T) {
+	testingx.Call(t, Find, new(struct {
+		Dst string `arg:"1"`
+		Src string `arg:"0"`
+	})).Equal([]Arg{
+		{Path: "Src", Index: 0, Name: "src", Type: reflect.TypeFor[string]()},
+		{Path: "Dst", Index: 1, Name: "dst", Type: reflect.TypeFor[string]()},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestFind_sharedIndex(t *testing.T) {
+	testingx.Call(t, Find, new(struct {
+		Paths
+		Again string `arg:"0;src" required:"src"`
+	})).Equal([]Arg{
+		{Path: "Paths.Src", Index: 0, Name: "src", Type: reflect.TypeFor[string](), Required: true},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestAssign_sharedIndex(t *testing.T) {
+	in := new(struct {
+		Paths
+		Again string `arg:"0;src"`
+	})
+
+	testingx.Call(t, newConfig(NewSource([]string{"a"}), nil).Assign, in).NoError()
+	testingx.Capture(t, []string{in.Src, in.Again}).Equal([]string{"a", "a"})
 }
