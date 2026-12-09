@@ -99,6 +99,12 @@ for _, target := range cfg.AdditionalTargets() {
 }
 ```
 
+For flags, `flags.FindAll` does that merge, and is what `flags.Parse` and `Validate` need in a program with registered modules, so a module's boolean flag doesn't take the argument after it and its flags aren't reported as unknown:
+
+```go
+remaining, values := flags.Parse(os.Args[1:], flags.FindAll(&app, injector))
+```
+
 ### `flags`
 
 Parses CLI flags and populates fields via the `flag` struct tag.
@@ -107,6 +113,7 @@ Parses CLI flags and populates fields via the `flag` struct tag.
 - Boolean negation with `--no-flag`, which takes no value
 - `--` terminates flag parsing
 - `flags.Parse(args, known)` — parse arguments into remaining args and flag values; `known`, from `flags.Find`, says which flags are booleans, so the argument after one stays positional. A flag missing from `known` takes the argument after it as its value
+- `flags.FindAll(v, sources...)` — `flags.Find` for `v` and every struct the sources bring along, such as an injector's registered modules; pass it to `Parse` and `Validate` when modules have flags
 - `flags.NewSource(values)` — create a source from parsed values
 - `source.Validate(flags)` — check for unknown flags
 

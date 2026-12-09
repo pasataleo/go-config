@@ -7,6 +7,7 @@ import (
 
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-config/pkg/defaults"
+	"github.com/pasataleo/go-config/pkg/inject"
 	"github.com/pasataleo/go-config/pkg/required"
 	reflectx "github.com/pasataleo/go-reflectx/pkg/reflectx/testing"
 	"github.com/pasataleo/go-testingx/pkg/diff"
@@ -308,4 +309,60 @@ func TestValidate(t *testing.T) {
 			testingx.Call(t, NewSource(tc.values).Validate, known).Equal(tc.want)
 		})
 	}
+}
+
+type pipeModule struct {
+	Pipe bool `flag:"pipe"`
+}
+
+func (m *pipeModule) Install(*inject.Source) error { return nil }
+
+type socketModule struct {
+	Socket string `flag:"socket"`
+}
+
+func (m *socketModule) Install(*inject.Source) error { return nil }
+
+func TestFindAll(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(pipeModule), new(socketModule))
+	in := &struct {
+		Pipe bool `flag:"verbose"`
+	}{}
+
+	testingx.Call(t, FindAll, in, injector).Equal(map[string]Flag{
+		"Pipe":     {Name: "verbose", Type: reflect.TypeFor[bool]()},
+		"0.Pipe":   {Name: "pipe", Type: reflect.TypeFor[bool]()},
+		"1.Socket": {Name: "socket", Type: reflect.TypeFor[string]()},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestFindAll_config(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(pipeModule))
+	in := &struct{}{}
+
+	testingx.Call(t, FindAll, in, config.New(injector)).Equal(map[string]Flag{
+		"0.Pipe": {Name: "pipe", Type: reflect.TypeFor[bool]()},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestParse_moduleBooleanLeavesArgument(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(pipeModule))
+
+	remaining, values := Parse([]string{"--pipe", "serve"}, FindAll(&struct{}{}, injector))
+	testingx.Capture(t, []interface{}{remaining, values}).Equal([]interface{}{
+		[]string{"serve"}, map[string][]string{"pipe": {""}},
+	})
+}
+
+func TestValidate_moduleFlags(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(socketModule))
+
+	source := NewSource(map[string][]string{"socket": {"/tmp/s"}})
+	testingx.Call(t, source.Validate, FindAll(&struct{}{}, injector)).Equal(map[string]string{})
 }

@@ -1,6 +1,7 @@
 package flags
 
 import (
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -120,6 +121,24 @@ func Find(v interface{}) map[string]Flag {
 		f[k] = v.(Flag)
 	}
 	return f
+}
+
+// FindAll is Find for v and every struct the given sources bring along
+// themselves, such as the modules registered on an inject Source. A module's
+// paths start with its index among those structs, so they can't collide with
+// v's or each other's.
+func FindAll(v interface{}, sources ...config.AdditionalTargets) map[string]Flag {
+	found := Find(v)
+	index := 0
+	for _, source := range sources {
+		for _, target := range source.AdditionalTargets() {
+			for path, flag := range Find(target) {
+				found[fmt.Sprintf("%d.%s", index, path)] = flag
+			}
+			index++
+		}
+	}
+	return found
 }
 
 // Assign populates the exported fields of v from the parsed flag values, using
