@@ -16,6 +16,8 @@ A source is handed one field at a time and never sees the struct, so `args` can'
 
 The source reports leftovers through `Unclaimed` rather than failing on them, as `flags.Source.Validate` reports unknown flags. Whether an extra argument is a mistake depends on the program: a command may pass the rest on to something else. So the caller decides, and `args.Assign`, which has no caller to ask, rejects them.
 
+`flags.Parse` leaves the `--` that ended its flags in the arguments it returns, so its caller can see where flags stopped. `NewSource` is where it stops mattering: the source drops the first `--` once, when it is built, and counts positions and reports leftovers without it. Doing it anywhere later would mean deciding again which `--` was the separator, and a caller that strips a leading one first would leave a literal `--` behind to be mistaken for it.
+
 Counting is why `args` has to come before any source that could claim an `arg` field: a field claimed before `args` sees it is never counted, and every later argument would shift by one.
 
 `args.Find` walks the struct itself rather than going through `config.Find`, because `config.Find` returns a map and the order is the whole point. It is also where the shape of the arguments is checked, since it is the one place that sees them all together: a program building its usage line calls it before any `Assign`.

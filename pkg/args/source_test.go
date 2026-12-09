@@ -155,6 +155,22 @@ func TestAssign(t *testing.T) {
 			want:      new(noArgs),
 			unclaimed: []string{"anything", "else"},
 		},
+		"separator_ends_flags": {
+			values: []string{"a", "--", "b"},
+			in:     new(sizeDiff),
+			want:   &sizeDiff{Base: "a", Head: "b"},
+		},
+		"only_the_first_separator": {
+			values: []string{"run", "--", "--", "x"},
+			in:     new(env),
+			want:   &env{Command: "run", Vars: []string{"--", "x"}},
+		},
+		"separator_not_unclaimed": {
+			values:    []string{"a", "--", "b"},
+			in:        new(noArgs),
+			want:      new(noArgs),
+			unclaimed: []string{"a", "b"},
+		},
 		"extra_left_unclaimed": {
 			values:    []string{"a", "b", "c", "d"},
 			in:        new(sizeDiff),
@@ -215,6 +231,14 @@ func TestAssignFunc_tooMany(t *testing.T) {
 
 func TestAssignFunc_tooManyWithoutArgFields(t *testing.T) {
 	testingx.Call(t, Assign, []string{"anything"}, new(noArgs)).ErrorContains("too many arguments: anything")
+}
+
+func TestUnclaimed_beforeAssign(t *testing.T) {
+	testingx.Call(t, NewSource([]string{"a", "--", "b"}).Unclaimed).Equal([]string{"a", "b"})
+}
+
+func TestUnclaimed_beforeAssignWithNone(t *testing.T) {
+	testingx.Call(t, NewSource(nil).Unclaimed).Equal([]string(nil))
 }
 
 func TestFind(t *testing.T) {

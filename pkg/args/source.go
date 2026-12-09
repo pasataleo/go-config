@@ -3,6 +3,7 @@ package args
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/pasataleo/go-config/pkg/config"
@@ -34,8 +35,27 @@ type progress struct {
 	next int
 }
 
+const separator = "--"
+
 func NewSource(values []string) *Source {
-	return &Source{values: values}
+	source := &Source{values: withoutSeparator(values)}
+	source.unclaimed = source.from(0)
+	return source
+}
+
+func withoutSeparator(values []string) []string {
+	at := slices.Index(values, separator)
+	if at < 0 {
+		return values
+	}
+	return slices.Concat(values[:at], values[at+1:])
+}
+
+func (s *Source) from(claimed int) []string {
+	if claimed >= len(s.values) {
+		return nil
+	}
+	return s.values[claimed:]
 }
 
 func (s *Source) Name() string {
@@ -86,12 +106,9 @@ func (s *Source) Assign(cfg *config.Config, path reflectx.Path, value reflect.Va
 func (s *Source) Finish(cfg *config.Config) error {
 	claimed := 0
 	if state, ok := cfg.Data()[Key].(*progress); ok {
-		claimed = min(state.next, len(s.values))
+		claimed = state.next
 	}
-	s.unclaimed = nil
-	if claimed < len(s.values) {
-		s.unclaimed = s.values[claimed:]
-	}
+	s.unclaimed = s.from(claimed)
 	return nil
 }
 
