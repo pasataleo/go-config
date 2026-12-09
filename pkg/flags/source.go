@@ -14,7 +14,8 @@ import (
 )
 
 var (
-	_ config.Source = (*Source)(nil)
+	_ config.Source      = (*Source)(nil)
+	_ config.FindChecker = (*Source)(nil)
 )
 
 type Source struct {
@@ -122,22 +123,21 @@ func Find(v interface{}, sources ...config.AdditionalTargets) map[string]Flag {
 	for k, v := range found {
 		f[k] = v.(Flag)
 	}
-	if err := booleansAgree(f); err != nil {
-		panic(err.Error())
-	}
 	return f
 }
 
-func booleansAgree(found map[string]Flag) error {
+// CheckFound rejects fields that share a flag but disagree on whether it is a
+// boolean, since that decides whether Parse reads the argument after it.
+func (s *Source) CheckFound(found map[string]interface{}) error {
 	first := make(map[string]string)
 	for _, path := range slices.Sorted(maps.Keys(found)) {
-		flag := found[path]
+		flag := found[path].(Flag)
 		other, seen := first[flag.Name]
 		if !seen {
 			first[flag.Name] = path
 			continue
 		}
-		if isBoolean(found[other]) != isBoolean(flag) {
+		if isBoolean(found[other].(Flag)) != isBoolean(flag) {
 			boolean := other
 			if isBoolean(flag) {
 				boolean = path

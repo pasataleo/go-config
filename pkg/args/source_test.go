@@ -382,7 +382,7 @@ func TestFind_sharedIndex(t *testing.T) {
 		Paths
 		Again string `arg:"0;src" required:"src"`
 	})).Equal([]Arg{
-		{Path: "Paths.Src", Index: 0, Name: "src", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Again", Index: 0, Name: "src", Type: reflect.TypeFor[string](), Required: true},
 	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 }
@@ -446,4 +446,18 @@ func TestFind_moduleNamesASharedIndexDifferently(t *testing.T) {
 	injector.Register(new(misnamedModule))
 
 	testingx.PanicsAs[string](t, nil, Find, new(sizeDiff), injector).Contains(`Base and 0.Target both take argument 0, but name it "base" and "target"`)
+}
+
+func TestConfigFind_sameIndexDifferentShapes(t *testing.T) {
+	testingx.PanicsAs[string](t, nil, config.New(NewSource(nil)).Find, new(struct {
+		A string   `arg:"0;files"`
+		B []string `arg:"0;files"`
+	})).Equal(`A and B both take argument "files", but only B takes the arguments after it`)
+}
+
+func TestConfigFind_moduleNamesASharedIndexDifferently(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(misnamedModule))
+
+	testingx.PanicsAs[string](t, nil, config.New(NewSource(nil), injector).Find, new(sizeDiff)).Equal(`Base and 0.Target both take argument 0, but name it "base" and "target"`)
 }

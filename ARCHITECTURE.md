@@ -18,9 +18,7 @@ The source reports leftovers through `Validate` rather than failing on them, as 
 
 `flags.Parse` leaves the `--` that ended its flags in the arguments it returns, so its caller can see where flags stopped. `NewSource` is where it stops mattering: the source drops the first `--` once, when it is built, and counts positions and reports leftovers without it. Doing it anywhere later would mean deciding again which `--` was the separator, and a caller that strips a leading one first would leave a literal `--` behind to be mistaken for it.
 
-Counting is why `args` has to come before any source that could claim an `arg` field: a field claimed before `args` sees it is never counted, and every later argument would shift by one.
-
-`args.Find` walks the struct itself rather than going through `config.Find`, because `config.Find` returns a map and the order is the whole point. It is also where the shape of the arguments is checked, since it is the one place that sees them all together: a program building its usage line calls it before any `Assign`.
+`args.Find` builds the layout from `config.Find`'s map, ordering it by index and, where fields share an index, putting the struct's own field ahead of a module's, so the order the map gives back doesn't matter. The checks on the layout live in the source's `CheckFound` rather than in `args.Find`, and the boolean check for flags in `flags.Source`'s, so `cfg.Find` runs them too: a program that only asks its `Config` still fails on fields that disagree, before any `Assign`. The source packages' `Find` functions stay shortcuts for `config.Find` with one source, with nothing of their own to check.
 
 ## Resolve
 

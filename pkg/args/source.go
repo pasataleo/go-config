@@ -1,6 +1,7 @@
 package args
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -13,7 +14,10 @@ import (
 	"github.com/pasataleo/go-reflectx/pkg/reflectx"
 )
 
-var _ config.Source = (*Source)(nil)
+var (
+	_ config.Source      = (*Source)(nil)
+	_ config.FindChecker = (*Source)(nil)
+)
 
 type Source struct {
 	values []string
@@ -160,45 +164,50 @@ func wordStarts(runes []rune, i int) bool {
 	return unicode.IsUpper(previous) && i+1 < len(runes) && unicode.IsLower(runes[i+1])
 }
 
+// Find returns the arguments of v and of the structs the sources bring along,
+// in index order, as config.Find finds them.
 func Find(v interface{}, sources ...config.AdditionalTargets) []Arg {
-	found := findIn(v, "")
-	index := 0
-	for _, source := range sources {
-		for _, target := range source.AdditionalTargets() {
-			found = append(found, findIn(target, fmt.Sprintf("%d.", index))...)
-			index++
-		}
-	}
-	layout, err := layoutOf(found)
-	if err != nil {
-		panic(err.Error())
-	}
+	layout, _ := layoutOf(config.Find(new(Source), v, sources...))
 	return layout
 }
 
-func findIn(v interface{}, prefix string) []Arg {
-	source := new(Source)
-	cfg := config.New(source)
-	var found []Arg
-	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {
-		arg, err := source.Find(cfg, path, value, field)
-		if arg != nil {
-			arg := arg.(Arg)
-			arg.Path = prefix + arg.Path
-			found = append(found, arg)
-		}
-		return err
-	})
-	if err != nil {
-		panic(fmt.Sprintf("%-v", err))
-	}
-	return found
+// CheckFound rejects arguments that can't be parsed unambiguously: a gap in the
+// indices, two names or shapes for one index, an optional argument before a
+// required one, or a slice that isn't the last argument.
+func (s *Source) CheckFound(found map[string]interface{}) error {
+	_, err := layoutOf(found)
+	return err
 }
 
-func layoutOf(found []Arg) ([]Arg, error) {
-	slices.SortStableFunc(found, func(a, b Arg) int { return a.Index - b.Index })
+func ordered(found map[string]interface{}) []Arg {
+	args := make([]Arg, 0, len(found))
+	for path, found := range found {
+		arg := found.(Arg)
+		arg.Path = path
+		args = append(args, arg)
+	}
+	slices.SortFunc(args, func(a, b Arg) int {
+		return cmp.Or(
+			cmp.Compare(a.Index, b.Index),
+			cmp.Compare(targetOf(a.Path), targetOf(b.Path)),
+			cmp.Compare(a.Path, b.Path),
+		)
+	})
+	return args
+}
+
+func targetOf(path string) int {
+	prefix, _, _ := strings.Cut(path, ".")
+	target, err := strconv.Atoi(prefix)
+	if err != nil {
+		return -1
+	}
+	return target
+}
+
+func layoutOf(found map[string]interface{}) ([]Arg, error) {
 	var layout []Arg
-	for _, arg := range found {
+	for _, arg := range ordered(found) {
 		if len(layout) > 0 && layout[len(layout)-1].Index == arg.Index {
 			previous := &layout[len(layout)-1]
 			if previous.Name != arg.Name {

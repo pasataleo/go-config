@@ -93,6 +93,18 @@ type AdditionalTargets interface {
 	AdditionalTargets() []interface{}
 }
 
+// FindChecker is an optional interface for Sources whose fields have to agree
+// with each other, not just be valid one at a time. Find hands it everything
+// the source found, in the struct and in every additional target, keyed by
+// path, and panics with its error alongside the ones the fields reported.
+//
+// Like Find itself it runs before any Assign, so a program that disagrees with
+// itself fails when it builds its help text, not when a user first gives the
+// conflicting value.
+type FindChecker interface {
+	CheckFound(found map[string]interface{}) error
+}
+
 type Resolver interface {
 	Resolve() error
 }
@@ -176,7 +188,33 @@ func (config *Config) enter(path reflectx.Path) (*Config, error) {
 // Note: Find will initialize nil pointer fields in v as a side effect of
 // traversal.
 func (config *Config) Find(v interface{}) map[string]map[string]interface{} {
-	return findWithTargets(v, config.AdditionalTargets(), config.findIn)
+	found := findWithTargets(v, config.AdditionalTargets(), config.findIn)
+	var errs error
+	for _, source := range config.sources {
+		errs = errorsx.Append(errs, checkFound(source, FilterBySource[interface{}](found, source.Name())))
+	}
+	panicOn(errs)
+	return found
+}
+
+func checkFound(source Source, found map[string]interface{}) error {
+	checker, ok := source.(FindChecker)
+	if !ok {
+		return nil
+	}
+	return checker.CheckFound(found)
+}
+
+func panicOn(err error) {
+	if err == nil {
+		return
+	}
+	errs := errorsx.Errors(err)
+	msgs := make([]string, 0, len(errs))
+	for _, err := range errs {
+		msgs = append(msgs, fmt.Sprintf("%-v", err))
+	}
+	panic(strings.Join(msgs, "\n"))
 }
 
 func (config *Config) findIn(v interface{}) map[string]map[string]interface{} {
@@ -195,15 +233,7 @@ func (config *Config) findIn(v interface{}) map[string]map[string]interface{} {
 		found[path.String()] = fs
 		return errs
 	})
-	if err != nil {
-		// all errors returned by Find functions should be considered programmer errors
-		errs := errorsx.Errors(err)
-		msgs := make([]string, 0, len(errs))
-		for _, err := range errs {
-			msgs = append(msgs, fmt.Sprintf("%-v", err))
-		}
-		panic(strings.Join(msgs, "\n"))
-	}
+	panicOn(err)
 	return found
 }
 
@@ -405,9 +435,11 @@ func declaresMethod(t reflect.Type, name string) bool {
 // the bindings an inject module installs, say - is not reported here.
 func Find(source Source, v interface{}, sources ...AdditionalTargets) map[string]interface{} {
 	targets := append(targetsOf([]Source{source}), targetsOf(sources)...)
-	return findWithTargets(v, targets, func(v interface{}) map[string]interface{} {
+	found := findWithTargets(v, targets, func(v interface{}) map[string]interface{} {
 		return findOne(source, v)
 	})
+	panicOn(checkFound(source, found))
+	return found
 }
 
 func findOne(source Source, v interface{}) map[string]interface{} {
@@ -421,15 +453,7 @@ func findOne(source Source, v interface{}) map[string]interface{} {
 		}
 		return nil
 	})
-	if err != nil {
-		// all errors returned by Find functions should be considered programmer errors
-		errs := errorsx.Errors(err)
-		msgs := make([]string, 0, len(errs))
-		for _, err := range errs {
-			msgs = append(msgs, fmt.Sprintf("%-v", err))
-		}
-		panic(strings.Join(msgs, "\n"))
-	}
+	panicOn(err)
 	return found
 }
 

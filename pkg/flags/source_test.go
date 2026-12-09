@@ -405,3 +405,10 @@ func TestFind_sharedFlagsAgree(t *testing.T) {
 	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 }
+
+func TestConfigFind_booleanDisagreement(t *testing.T) {
+	testingx.PanicsAs[string](t, nil, config.New(NewSource(nil)).Find, &struct {
+		A bool   `flag:"debug"`
+		B string `flag:"debug"`
+	}{}).Equal("A and B both read --debug, but only A is a boolean")
+}

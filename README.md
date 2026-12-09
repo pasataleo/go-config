@@ -57,7 +57,7 @@ Sources share what they learn during an `Assign` through `cfg.Data()`, a `map[st
 
 A source that implements `config.Finisher` is given a `Finish` once per `Assign` the caller made, at the end of the outermost one. It is for checks that span fields, built up in `Data` as the walk hands the source one field at a time. Its errors join the walk's own, and it runs even when the walk failed, so a problem spanning fields is reported alongside the ones found in them. That is where `oneof` checks its groups.
 
-`Find` calls none of them, so it stays read-only.
+`Find` calls none of them, so it stays read-only. A source whose fields have to agree with each other implements `config.FindChecker` instead: `cfg.Find` and `config.Find` hand its `CheckFound` everything the source found, in the struct and in every additional target, keyed by path, and panic with its error. Like the rest of `Find` it runs before any `Assign`, so a program that disagrees with itself fails when it builds its help, not when a user first gives the conflicting value. `flags` and `args` check their fields that way.
 
 #### Resolving a struct after it is assigned
 
@@ -97,7 +97,7 @@ A source implementing `config.AdditionalTargets` brings structs of its own to be
 found := cfg.Find(&app)
 ```
 
-`config.Find(source, v)` does the same for a single source, so `inject.Find(injector, v)` includes the modules registered on the injector. Each source package's `Find` — `flags`, `env`, `defaults`, `required`, `usage` and `hidden` — has no config to ask, so it takes the sources as optional arguments, as `env.Find(&app, injector)`. `args.Find` doesn't: positions belong to one struct, and a module's arguments would have no place among them. With the injector, `flags.Find` is what `flags.Parse` and `Validate` need in a program with registered modules, so a module's boolean flag doesn't take the argument after it and its flags aren't reported as unknown:
+`config.Find(source, v)` does the same for a single source, so `inject.Find(injector, v)` includes the modules registered on the injector. Each source package's `Find` — `flags`, `args`, `env`, `defaults`, `required`, `usage` and `hidden` — is a shortcut for `config.Find` with that source. It has no config to ask, so it takes the sources as optional arguments, as `env.Find(&app, injector)`. With the injector, `flags.Find` is what `flags.Parse` and `Validate` need in a program with registered modules, so a module's boolean flag doesn't take the argument after it and its flags aren't reported as unknown:
 
 ```go
 remaining, values := flags.Parse(os.Args[1:], flags.Find(&app, injector))
@@ -111,7 +111,7 @@ Parses CLI flags and populates fields via the `flag` struct tag.
 - Boolean negation with `--no-flag`, which takes no value
 - `--` terminates flag parsing
 - `flags.Parse(args, known)` — parse arguments into remaining args and flag values; `known`, from `flags.Find`, says which flags are booleans, so the argument after one stays positional. A flag missing from `known` takes the argument after it as its value
-- Fields can share a flag, in one struct or across modules, as long as they agree on whether it is a boolean, since that decides how `flags.Parse` reads the argument after it; `flags.Find` panics otherwise. Their types can otherwise differ: each converts the value itself
+- Fields can share a flag, in one struct or across modules, as long as they agree on whether it is a boolean, since that decides how `flags.Parse` reads the argument after it; `flags.Find` and `cfg.Find` panic otherwise. Their types can otherwise differ: each converts the value itself
 - `flags.NewSource(values)` — create a source from parsed values
 - `source.Validate(flags)` — check for unknown flags
 
@@ -161,7 +161,7 @@ Arguments reuse what flags already have:
 - Arguments past the highest index, which can't happen when that argument is a slice, are not an error to the source. `source.Validate(args.Find(v))` returns them, as `flags.Source.Validate` returns unknown flags, so the program decides: reject them, or read them itself. `args.Assign(values, v)` rejects them, failing with `too many arguments`.
 - The first `--` ends flags, as `flags.Parse` leaves it in the arguments it returns, so it isn't an argument: `app run web -- -v x` gives `web`, `-v` and `x`. A later `--` is an ordinary argument.
 - An argument's position is its index alone, so where the field is declared, and what sits between argument fields, doesn't matter.
-- Assigning is a lookup, as it is for flags, so every `Assign` reads the same arguments: assigning two structs that both declare index 0 gives both the first argument, in either order. Two fields, in the struct or in a module, can share an index if they give it the same name and are both single words or both slices, so a module matches the command with `arg:"0;src"`; `Find` panics otherwise.
+- Assigning is a lookup, as it is for flags, so every `Assign` reads the same arguments: assigning two structs that both declare index 0 gives both the first argument, in either order. Two fields, in the struct or in a module, can share an index if they give it the same name and are both single words or both slices, so a module matches the command with `arg:"0;src"`; `args.Find` and `cfg.Find` panic otherwise.
 - A module registered on an injector can declare arguments too, as it can flags: it reads the same arguments as the struct being assigned, and `args.Find(v, injector)` adds the ones only it declares to the layout.
 `args.Find(v, sources...)` returns the arguments of `v` and of the structs the sources bring along in index order, each with its path, index, name, type and whether it is required or repeated; a path in a module starts with its index, as `config.Find` gives it. It panics on arguments that can't be parsed unambiguously: a tag that doesn't start with an index, a gap in the indices, two names or shapes for one index, an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
 

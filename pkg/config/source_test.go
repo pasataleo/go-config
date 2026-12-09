@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -240,4 +241,36 @@ func TestFind_givenAdditionalTargets(t *testing.T) {
 		"0.B": "B",
 		"1.C": "C",
 	})
+}
+
+type checker struct {
+	extras
+	checked map[string]interface{}
+	err     error
+}
+
+func (c *checker) CheckFound(found map[string]interface{}) error {
+	c.checked = found
+	return c.err
+}
+
+func TestFind_checksFound(t *testing.T) {
+	source := &checker{extras: extras{targets: []interface{}{new(target)}}}
+
+	New(source, new(extras)).Find(&struct{ A string }{})
+	testingx.Capture(t, source.checked).Equal(map[string]interface{}{
+		"A":   "A",
+		"0.A": "A",
+		"0.B": "B",
+	})
+}
+
+func TestFind_checkFails(t *testing.T) {
+	cfg := New(&checker{err: errors.New("A and B disagree")})
+
+	testingx.PanicsAs[string](t, nil, cfg.Find, new(target)).Equal("A and B disagree")
+}
+
+func TestFind_sourceCheckFails(t *testing.T) {
+	testingx.PanicsAs[string](t, nil, Find, &checker{err: errors.New("A and B disagree")}, new(target)).Equal("A and B disagree")
 }
