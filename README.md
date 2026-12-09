@@ -86,6 +86,7 @@ Every command that embeds `BuildFlags` gets the check without calling it.
 - Structs are resolved innermost first: a nested or embedded struct before the struct containing it, and the struct passed to `Assign` last. An outer `Resolve` sees its parts already resolved.
 - `Resolve` is called on the value a field holds once every source has assigned it, so a module that `inject` bound to a field is resolved, and it is resolved before its `Install`.
 - Each struct is resolved at most once per `Assign`, however many walks reach it.
+- `Resolve` is called on the struct that declares it. A struct that only inherits `Resolve` from an embedded field isn't resolved itself, since the embedded field already is, so the check runs once however many structs embed it. An unexported embedded struct is skipped, like its fields.
 - An error from `Resolve` joins the walk's other errors, annotated with the struct's path, and is reported before `Finish` runs. A struct whose own fields failed is not resolved, and nor is anything containing it.
 - `Find` never calls `Resolve`.
 

@@ -160,3 +160,72 @@ func TestResolve_notCalledByFind(t *testing.T) {
 
 	testingx.Capture(t, log.entries).Equal([]string(nil))
 }
+
+type Promoting struct {
+	Shared
+}
+
+type PromotingDeeper struct {
+	Promoting
+}
+
+type ValueResolver struct {
+	log *resolveLog
+}
+
+func (v ValueResolver) Resolve() error {
+	v.log.entries = append(v.log.entries, "value")
+	return nil
+}
+
+type promotingValue struct {
+	ValueResolver
+}
+
+type hidingResolver struct {
+	Shared
+}
+
+type promotingHidden struct {
+	hidingResolver
+}
+
+func TestResolve_oncePromotedToTheRoot(t *testing.T) {
+	log := new(resolveLog)
+	in := &Promoting{Shared: Shared{log: log}}
+
+	testingx.Call(t, New(&setter{}).Assign, in).NoError()
+	testingx.Capture(t, log.entries).Equal([]string{"shared"})
+}
+
+func TestResolve_oncePromotedToAField(t *testing.T) {
+	log := new(resolveLog)
+	in := &struct{ Field Promoting }{Field: Promoting{Shared: Shared{log: log}}}
+
+	testingx.Call(t, New(&setter{}).Assign, in).NoError()
+	testingx.Capture(t, log.entries).Equal([]string{"shared"})
+}
+
+func TestResolve_oncePromotedThroughSeveralLevels(t *testing.T) {
+	log := new(resolveLog)
+	in := &PromotingDeeper{Promoting: Promoting{Shared: Shared{log: log}}}
+
+	testingx.Call(t, New(&setter{}).Assign, in).NoError()
+	testingx.Capture(t, log.entries).Equal([]string{"shared"})
+}
+
+func TestResolve_oncePromotedFromAValueReceiver(t *testing.T) {
+	log := new(resolveLog)
+	in := &promotingValue{ValueResolver: ValueResolver{log: log}}
+
+	testingx.Call(t, New(&setter{}).Assign, in).NoError()
+	testingx.Capture(t, log.entries).Equal([]string{"value"})
+}
+
+func TestResolve_notPromotedFromAnUnexportedEmbed(t *testing.T) {
+	log := new(resolveLog)
+	in := &promotingHidden{hidingResolver: hidingResolver{Shared: Shared{log: log}}}
+
+	testingx.Call(t, New(&setter{}).Assign, in).NoError()
+	testingx.Capture(t, log.entries).Equal([]string(nil))
+}
