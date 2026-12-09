@@ -18,7 +18,8 @@ var (
 )
 
 type Source struct {
-	values []string
+	values    []string
+	unclaimed []string
 }
 
 type Arg struct {
@@ -30,8 +31,7 @@ type Arg struct {
 }
 
 type progress struct {
-	next     int
-	repeated bool
+	next int
 }
 
 func NewSource(values []string) *Source {
@@ -84,18 +84,25 @@ func (s *Source) Assign(cfg *config.Config, path reflectx.Path, value reflect.Va
 }
 
 func (s *Source) Finish(cfg *config.Config) error {
-	state, ok := cfg.Data()[Key].(*progress)
-	if !ok || state.repeated || state.next >= len(s.values) {
-		return nil
+	claimed := 0
+	if state, ok := cfg.Data()[Key].(*progress); ok {
+		claimed = min(state.next, len(s.values))
 	}
-	return errorsx.Newf(config.InvalidValue, nil, "too many arguments: %s", strings.Join(s.values[state.next:], " "))
+	s.unclaimed = nil
+	if claimed < len(s.values) {
+		s.unclaimed = s.values[claimed:]
+	}
+	return nil
+}
+
+func (s *Source) Unclaimed() []string {
+	return s.unclaimed
 }
 
 func (s *Source) claim(state *progress, repeated bool) []string {
 	start := min(state.next, len(s.values))
 	if repeated {
 		state.next = len(s.values)
-		state.repeated = true
 		return s.values[start:]
 	}
 	state.next++
@@ -144,5 +151,14 @@ func validate(found []Arg) error {
 }
 
 func Assign(values []string, v interface{}) error {
-	return config.Assign(NewSource(values), v)
+	source := NewSource(values)
+	err := config.Assign(source, v)
+	if unclaimed := source.Unclaimed(); len(unclaimed) > 0 {
+		err = errorsx.Append(err, tooMany(unclaimed))
+	}
+	return err
+}
+
+func tooMany(unclaimed []string) error {
+	return errorsx.Newf(config.InvalidValue, nil, "too many arguments: %s", strings.Join(unclaimed, " "))
 }

@@ -72,9 +72,9 @@ type noArgs struct {
 	Verbose bool `flag:"verbose"`
 }
 
-func newConfig(values []string, flagValues map[string][]string) *config.Config {
+func newConfig(source *Source, flagValues map[string][]string) *config.Config {
 	return config.New(
-		NewSource(values),
+		source,
 		flags.NewSource(flagValues),
 		new(defaults.Source),
 		new(required.Source),
@@ -83,10 +83,11 @@ func newConfig(values []string, flagValues map[string][]string) *config.Config {
 
 func TestAssign(t *testing.T) {
 	tcs := map[string]struct {
-		values []string
-		flags  map[string][]string
-		in     interface{}
-		want   interface{}
+		values    []string
+		flags     map[string][]string
+		in        interface{}
+		want      interface{}
+		unclaimed []string
 	}{
 		"optional_given": {
 			values: []string{"app"},
@@ -148,16 +149,25 @@ func TestAssign(t *testing.T) {
 			in:     new(embedded),
 			want:   &embedded{Paths: Paths{Src: "a"}, Dst: "b"},
 		},
-		"no_arg_fields_ignore_the_list": {
-			values: []string{"anything", "else"},
-			in:     new(noArgs),
-			want:   new(noArgs),
+		"no_arg_fields_claim_nothing": {
+			values:    []string{"anything", "else"},
+			in:        new(noArgs),
+			want:      new(noArgs),
+			unclaimed: []string{"anything", "else"},
+		},
+		"extra_left_unclaimed": {
+			values:    []string{"a", "b", "c", "d"},
+			in:        new(sizeDiff),
+			want:      &sizeDiff{Base: "a", Head: "b"},
+			unclaimed: []string{"c", "d"},
 		},
 	}
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
-			testingx.Call(t, newConfig(tc.values, tc.flags).Assign, tc.in).NoError()
+			source := NewSource(tc.values)
+			testingx.Call(t, newConfig(source, tc.flags).Assign, tc.in).NoError()
 			testingx.Capture(t, tc.in).Equal(tc.want)
+			testingx.Capture(t, source.Unclaimed()).Equal(tc.unclaimed)
 		})
 	}
 }
@@ -172,11 +182,6 @@ func TestAssign_errors(t *testing.T) {
 			values: []string{"a"},
 			in:     new(sizeDiff),
 			want:   "required value not set: head",
-		},
-		"too_many": {
-			values: []string{"a", "b", "c", "d"},
-			in:     new(sizeDiff),
-			want:   "too many arguments: c d",
 		},
 		"bad_conversion": {
 			values: []string{"800", "abc"},
@@ -193,9 +198,23 @@ func TestAssign_errors(t *testing.T) {
 	}
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
-			testingx.Call(t, newConfig(tc.values, nil).Assign, tc.in).ErrorContains(tc.want)
+			testingx.Call(t, newConfig(NewSource(tc.values), nil).Assign, tc.in).ErrorContains(tc.want)
 		})
 	}
+}
+
+func TestAssignFunc(t *testing.T) {
+	in := new(sizeDiff)
+	testingx.Call(t, Assign, []string{"a", "b"}, in).NoError()
+	testingx.Capture(t, in).Equal(&sizeDiff{Base: "a", Head: "b"})
+}
+
+func TestAssignFunc_tooMany(t *testing.T) {
+	testingx.Call(t, Assign, []string{"a", "b", "c", "d"}, new(sizeDiff)).ErrorContains("too many arguments: c d")
+}
+
+func TestAssignFunc_tooManyWithoutArgFields(t *testing.T) {
+	testingx.Call(t, Assign, []string{"anything"}, new(noArgs)).ErrorContains("too many arguments: anything")
 }
 
 func TestFind(t *testing.T) {

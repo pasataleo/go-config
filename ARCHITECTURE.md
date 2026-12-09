@@ -12,7 +12,9 @@ Whether a field takes one value or many is decided by its type alone, in `config
 
 ## Positional arguments
 
-A source is handed one field at a time and never sees the struct, so `args` can't know an argument's position up front. It counts instead: each `arg` field the walk hands it takes the next position. The count lives in `cfg.Data()`, which is created per outermost `Assign`, so a second `Assign` starts again from the first argument, and `Finish` reads it to report arguments nothing took.
+A source is handed one field at a time and never sees the struct, so `args` can't know an argument's position up front. It counts instead: each `arg` field the walk hands it takes the next position. The count lives in `cfg.Data()`, which is created per outermost `Assign`, so a second `Assign` starts again from the first argument, and `Finish` reads it to record the arguments nothing took.
+
+The source reports leftovers through `Unclaimed` rather than failing on them, as `flags.Source.Validate` reports unknown flags. Whether an extra argument is a mistake depends on the program: a command may pass the rest on to something else. So the caller decides, and `args.Assign`, which has no caller to ask, rejects them.
 
 Counting is why `args` has to come before any source that could claim an `arg` field: a field claimed before `args` sees it is never counted, and every later argument would shift by one.
 
