@@ -99,7 +99,7 @@ func (s *Source) Validate(flags map[string]Flag) map[string]string {
 	for k := range s.values {
 		if _, ok := availableFlags[k]; !ok {
 			if k, ok := strings.CutPrefix(k, "no-"); ok {
-				if t, ok := availableFlags[k]; ok && t.Kind() == reflect.Bool {
+				if t, ok := availableFlags[k]; ok && reflectx.UnpackType(t).Kind() == reflect.Bool {
 					// then this matched a `no-` for a boolean.
 					continue
 				}

@@ -284,3 +284,28 @@ func TestAssign_negatedFlagWithValue(t *testing.T) {
 
 	testingx.Call(t, Assign, map[string][]string{"no-on": {"x"}}, in).ErrorContains("--no-on takes no value")
 }
+
+func TestValidate(t *testing.T) {
+	type cfg struct {
+		Debug bool   `flag:"debug"`
+		Trace *bool  `flag:"trace"`
+		Name  string `flag:"name"`
+	}
+	known := Find(new(cfg))
+
+	tcs := map[string]struct {
+		values map[string][]string
+		want   map[string]string
+	}{
+		"known":                    {values: map[string][]string{"debug": {""}, "name": {"x"}}, want: map[string]string{}},
+		"negated_bool":             {values: map[string][]string{"no-debug": {""}}, want: map[string]string{}},
+		"negated_bool_pointer":     {values: map[string][]string{"no-trace": {""}}, want: map[string]string{}},
+		"negated_non_bool":         {values: map[string][]string{"no-name": {""}}, want: map[string]string{"no-name": "name"}},
+		"unknown_with_a_neighbour": {values: map[string][]string{"debgu": {""}}, want: map[string]string{"debgu": "debug"}},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.Call(t, NewSource(tc.values).Validate, known).Equal(tc.want)
+		})
+	}
+}
