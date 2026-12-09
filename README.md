@@ -78,6 +78,21 @@ Parses CLI flags and populates fields via the `flag` struct tag.
 - `flags.NewSource(values)` — create a source from parsed values
 - `source.Validate(flags)` — check for unknown flags
 
+A field whose type is a slice of settable elements takes every value of its flag, converting each one and appending it:
+
+```go
+type Config struct {
+    Tags  []string `flag:"tag" usage:"tags to apply (repeatable)"`
+    Ports []int    `flag:"port"`
+}
+```
+
+`--tag a --tag b --port 80 --port 443` sets `Tags` to `{"a", "b"}` and `Ports` to `{80, 443}`. Flags given on the command line replace the field's value rather than adding to it, so they replace a `default` too.
+
+A type that implements `StringSettable` or `encoding.TextUnmarshaler` is always one value, even if it is a slice underneath: `type Tags []string` with its own `SetString` can parse `--tags a,b`. A repeated flag of such a type, like any other single-valued flag, keeps its last value.
+
+`config.IsRepeated`, `config.CanSetStrings`, `config.SetStrings` and `config.IsMissing` apply the same rules for a source of your own.
+
 ### `env`
 
 Populates fields from environment variables via the `env` struct tag.
@@ -85,6 +100,8 @@ Populates fields from environment variables via the `env` struct tag.
 ### `defaults`
 
 Sets default values via the `default` struct tag. Skips fields that already have a non-zero value.
+
+The `default` of a repeated field gives the whole list, separated by commas: `default:"80,443"`. An empty tag gives an empty list.
 
 ### `inject`
 
@@ -109,7 +126,7 @@ whether or not anything is bound, so it cannot be told apart from an injected on
 
 ### `required`
 
-Validates that fields marked with the `required` struct tag have been set to a non-zero value. Returns an error for any that are missing.
+Validates that fields marked with the `required` struct tag have been set to a non-zero value. Returns an error for any that are missing. A repeated field needs at least one value: an empty slice is missing.
 
 A field whose name the `oneof` source has put in a group is not failed on its own: it is recorded as unset in `cfg.Data()` under `oneof.UnsetKey`, and `oneof` decides. `required` works without `oneof`; a field with a `oneof` tag is then just required on its own.
 

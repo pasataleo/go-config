@@ -136,3 +136,38 @@ func (g *groupRecorder) Finish(cfg *config.Config) error {
 	}
 	return nil
 }
+
+func TestAssign_sliceNeedsOneValue(t *testing.T) {
+	tcs := map[string]struct {
+		in      interface{}
+		missing bool
+	}{
+		"nil": {
+			in: &struct {
+				Tags []string `required:"tag"`
+			}{},
+			missing: true,
+		},
+		"empty": {
+			in: &struct {
+				Tags []string `required:"tag"`
+			}{Tags: []string{}},
+			missing: true,
+		},
+		"one": {
+			in: &struct {
+				Tags []string `required:"tag"`
+			}{Tags: []string{"a"}},
+			missing: false,
+		},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			if tc.missing {
+				testingx.Call(t, Assign, tc.in).ErrorCode(config.MissingValue)
+				return
+			}
+			testingx.Call(t, Assign, tc.in).NoError()
+		})
+	}
+}

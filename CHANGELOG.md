@@ -7,6 +7,7 @@
 - `inject.Source.Register` queues modules to install at the start of every `Assign`.
 - `inject.Get`, `inject.GetTag`, `inject.TryGet` and `inject.TryGetTag` read a binding back without a field.
 - `inject` error codes: `NotBound`, `TypeMismatch`, `ModuleCycle` and `InvalidModule`.
+- Slice fields of settable elements take every value of a repeated flag, a comma-separated `default`, and need at least one value when `required`.
 
 ## IMPROVEMENTS
 

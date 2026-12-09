@@ -37,7 +37,7 @@ func (s *Source) Assign(cfg *config.Config, path reflectx.Path, value reflect.Va
 		return false, nil
 	}
 
-	if !value.IsZero() {
+	if !config.IsMissing(value) {
 		return false, nil
 	}
 

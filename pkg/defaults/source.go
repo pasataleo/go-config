@@ -3,6 +3,7 @@ package defaults
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-errorsx/pkg/errorsx"
@@ -24,7 +25,7 @@ func (s *Source) Find(_ *config.Config, path reflectx.Path, value reflect.Value,
 	if !ok {
 		return nil, nil
 	}
-	if !reflectx.CanSetString(value.Type()) {
+	if !config.CanSetStrings(value.Type()) {
 		return tag, errorsx.Annotate(errorsx.Newf(errorsx.Unknown, nil, "%q can't set from string", value.Type().String()), "path", path)
 	}
 	return tag, nil
@@ -40,13 +41,23 @@ func (s *Source) Assign(_ *config.Config, path reflectx.Path, value reflect.Valu
 		return true, nil
 	}
 
-	if err := reflectx.SetString(reflectx.Unpack(value), tag); err != nil {
+	if err := config.SetStrings(value, defaultValues(field.Type, tag)); err != nil {
 		// failing to set a default value is a programmer error - it means they tried to assign an invalid value as
 		// the default
 		panic(fmt.Errorf("invalid default value %q for path %s: %w", tag, path, err))
 	}
 
 	return true, nil
+}
+
+func defaultValues(t reflect.Type, tag string) []string {
+	if !config.IsRepeated(t) {
+		return []string{tag}
+	}
+	if tag == "" {
+		return nil
+	}
+	return strings.Split(tag, ",")
 }
 
 // Find returns a map from field path to the default value string that would be

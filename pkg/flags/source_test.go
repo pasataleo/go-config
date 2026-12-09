@@ -2,6 +2,7 @@ package flags
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pasataleo/go-config/pkg/config"
@@ -131,6 +132,45 @@ func TestAssign(t *testing.T) {
 				Count: ptr(0),
 			},
 		},
+		"repeated_slices": {
+			values: map[string][]string{
+				"tag":  {"a", "b"},
+				"port": {"80", "443"},
+			},
+			in: &struct {
+				Tags  []string `flag:"tag"`
+				Ports []int    `flag:"port"`
+			}{},
+			want: &struct {
+				Tags  []string `flag:"tag"`
+				Ports []int    `flag:"port"`
+			}{
+				Tags:  []string{"a", "b"},
+				Ports: []int{80, 443},
+			},
+		},
+		"slice_no_value": {
+			values: map[string][]string{},
+			in: &struct {
+				Tags []string `flag:"tag"`
+			}{},
+			want: &struct {
+				Tags []string `flag:"tag"`
+			}{},
+		},
+		"settable_slice_is_one_value": {
+			values: map[string][]string{
+				"tags": {"a,b", "c"},
+			},
+			in: &struct {
+				Tags tags `flag:"tags"`
+			}{},
+			want: &struct {
+				Tags tags `flag:"tags"`
+			}{
+				Tags: tags{"c"},
+			},
+		},
 		"pointer_negated": {
 			values: map[string][]string{
 				"no-on": {""},
@@ -157,6 +197,52 @@ func TestAssign(t *testing.T) {
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+type tags []string
+
+func (t *tags) SetString(s string) error {
+	*t = strings.Split(s, ",")
+	return nil
+}
+
+func TestAssign_sliceElementErrors(t *testing.T) {
+	in := &struct {
+		Ports []int `flag:"port"`
+	}{}
+
+	testingx.Call(t, Assign, map[string][]string{"port": {"80", "http"}}, in).ErrorContains(`unable to read --port: failed to parse "http"; int required`)
+}
+
+func TestAssign_sliceFlagReplacesDefault(t *testing.T) {
+	in := &struct {
+		Tags []string `flag:"tag" default:"x,y"`
+	}{}
+
+	values := map[string][]string{"tag": {"a"}}
+	testingx.Call(t, config.New(NewSource(values), new(defaults.Source)).Assign, in).NoError()
+	testingx.Capture(t, in.Tags).Equal([]string{"a"})
+}
+
+func TestFind_slice(t *testing.T) {
+	in := &struct {
+		Tags []string `flag:"tag"`
+	}{}
+
+	testingx.Call(t, Find, in).Equal(map[string]Flag{
+		"Tags": {Name: "tag", Type: reflect.TypeFor[[]string]()},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestParse_sliceFlagTakesValues(t *testing.T) {
+	known := Find(&struct {
+		Tags []bool `flag:"tag"`
+	}{})
+
+	testingx.Call(t, Parse, []string{"--tag", "true", "--tag", "false"}, known).
+		Equal(map[string][]string{"tag": {"true", "false"}}).
+		Equal([]string(nil))
 }
 
 // TestAssign_leavesUnsetFieldsToLaterSources runs flags ahead of defaults and

@@ -38,7 +38,7 @@ func (s *Source) Find(_ *config.Config, path reflectx.Path, value reflect.Value,
 	if !ok {
 		return nil, nil
 	}
-	if !reflectx.CanSetString(value.Type()) {
+	if !config.CanSetStrings(value.Type()) {
 		return Flag{
 			Name: tag,
 			Type: value.Type(),
@@ -78,13 +78,13 @@ func (s *Source) Assign(_ *config.Config, path reflectx.Path, value reflect.Valu
 		return false, nil
 	}
 
-	unpacked := reflectx.Unpack(value)
-
+	err := config.SetStrings(value, vals, reflectx.EmptyStringIsTrue())
+	if err == nil {
+		return true, nil
+	}
 	var errs error
-	for _, v := range vals {
-		if err := reflectx.SetString(unpacked, v, reflectx.EmptyStringIsTrue()); err != nil {
-			errs = errorsx.Append(errs, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "unable to read --%s: %s", tag, err), "path", path))
-		}
+	for _, err := range errorsx.Errors(err) {
+		errs = errorsx.Append(errs, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "unable to read --%s: %s", tag, err), "path", path))
 	}
 	return true, errs
 }

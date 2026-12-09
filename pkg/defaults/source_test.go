@@ -90,3 +90,49 @@ func TestAssign(t *testing.T) {
 		})
 	}
 }
+
+func TestAssign_slice(t *testing.T) {
+	tcs := map[string]struct {
+		in   interface{}
+		want interface{}
+	}{
+		"whole_list": {
+			in: &struct {
+				Ports []int `default:"80,443"`
+			}{},
+			want: &struct {
+				Ports []int `default:"80,443"`
+			}{
+				Ports: []int{80, 443},
+			},
+		},
+		"empty_tag": {
+			in: &struct {
+				Tags []string `default:""`
+			}{},
+			want: &struct {
+				Tags []string `default:""`
+			}{
+				Tags: []string{},
+			},
+		},
+		"already_set": {
+			in: &struct {
+				Tags []string `default:"x"`
+			}{
+				Tags: []string{"a"},
+			},
+			want: &struct {
+				Tags []string `default:"x"`
+			}{
+				Tags: []string{"a"},
+			},
+		},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.Call(t, Assign, tc.in).NoError()
+			testingx.Capture(t, tc.in).Equal(tc.want)
+		})
+	}
+}
