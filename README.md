@@ -93,6 +93,41 @@ A type that implements `StringSettable` or `encoding.TextUnmarshaler` is always 
 
 `config.IsRepeated`, `config.CanSetStrings`, `config.SetStrings` and `config.IsMissing` apply the same rules for a source of your own.
 
+### `args`
+
+Populates fields from positional arguments via the `arg` struct tag. The tag gives the argument's name, for help text and error messages; its position is its place among the struct's `arg` fields, in declaration order.
+
+```go
+type Copy struct {
+    Src       string `arg:"src" required:"src" usage:"file to copy"`
+    Dst       string `arg:"dst" required:"dst" usage:"where to copy it"`
+    Mode      string `flag:"mode" default:"0644"`
+    Recursive bool   `flag:"recursive"`
+}
+
+remaining, values := flags.Parse(os.Args[1:], flags.Find(&cmd))
+
+c := config.New(
+    args.NewSource(remaining),
+    flags.NewSource(values),
+    &env.Source{},
+    &defaults.Source{},
+    &required.Source{},
+)
+```
+
+Arguments reuse what flags already have:
+
+- An argument is optional unless it is marked `required`, and a missing required argument gives the `required` error. `default` fills an optional one that wasn't given, and a pointer stays `nil`.
+- Each word is converted as a flag's value is: `app resize 800 abc` fails with `unable to read height: failed to parse "abc"; uint required`.
+- A slice of settable elements takes all the remaining arguments, and `required` on it means at least one. A type that implements `StringSettable` is one argument, even if it is a slice underneath.
+- More arguments than fields fails with `too many arguments`, unless the last field is a slice. A walk that reaches no `arg` fields leaves the arguments alone, so a program can still read them itself.
+- Only `arg` fields count towards an argument's position. Flags between them don't change it, and fields from embedded structs count in the order the walk reaches them. Grouping argument fields together reads better, but mixing them with other fields works.
+
+`args` has to come before any source that could claim an `arg` field, since it counts positions as the walk hands it each one. Put it first, or straight after `oneof`. It records its progress in `cfg.Data()` under `args.Key`.
+
+`args.Find(v)` returns the arguments in position order, each with its path, name, type and whether it is required or repeated. It panics on a struct that can't be parsed unambiguously: an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
+
 ### `env`
 
 Populates fields from environment variables via the `env` struct tag.

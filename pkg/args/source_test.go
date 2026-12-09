@@ -1,0 +1,250 @@
+package args
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/pasataleo/go-config/pkg/config"
+	"github.com/pasataleo/go-config/pkg/defaults"
+	"github.com/pasataleo/go-config/pkg/flags"
+	"github.com/pasataleo/go-config/pkg/required"
+	reflectx "github.com/pasataleo/go-reflectx/pkg/reflectx/testing"
+	"github.com/pasataleo/go-testingx/pkg/diff"
+	"github.com/pasataleo/go-testingx/pkg/render"
+	"github.com/pasataleo/go-testingx/pkg/testingx"
+)
+
+type build struct {
+	Project string `arg:"project" default:"." usage:"project directory"`
+}
+
+type sizeDiff struct {
+	Base string `arg:"base" required:"base"`
+	Head string `arg:"head" required:"head"`
+}
+
+type resize struct {
+	Width  uint    `arg:"width" required:"width"`
+	Height uint    `arg:"height" required:"height"`
+	Scale  float64 `arg:"scale" default:"1.0"`
+}
+
+type tail struct {
+	File  string `arg:"file" required:"file"`
+	Lines *int   `arg:"lines"`
+}
+
+type tags []string
+
+func (t *tags) SetString(s string) error {
+	*t = strings.Split(s, ",")
+	return nil
+}
+
+type label struct {
+	Issue int  `arg:"issue" required:"issue"`
+	Tags  tags `arg:"tags" required:"tags"`
+}
+
+type env struct {
+	Command string   `arg:"command" required:"command"`
+	Vars    []string `arg:"vars"`
+}
+
+type copyCmd struct {
+	Src       string `arg:"src" required:"src"`
+	Mode      string `flag:"mode" default:"0644"`
+	Recursive bool   `flag:"recursive"`
+	Dst       string `arg:"dst" required:"dst"`
+}
+
+type Paths struct {
+	Src string `arg:"src" required:"src"`
+}
+
+type embedded struct {
+	Paths
+	Dst string `arg:"dst" required:"dst"`
+}
+
+type noArgs struct {
+	Verbose bool `flag:"verbose"`
+}
+
+func newConfig(values []string, flagValues map[string][]string) *config.Config {
+	return config.New(
+		NewSource(values),
+		flags.NewSource(flagValues),
+		new(defaults.Source),
+		new(required.Source),
+	)
+}
+
+func TestAssign(t *testing.T) {
+	tcs := map[string]struct {
+		values []string
+		flags  map[string][]string
+		in     interface{}
+		want   interface{}
+	}{
+		"optional_given": {
+			values: []string{"app"},
+			in:     new(build),
+			want:   &build{Project: "app"},
+		},
+		"optional_defaulted": {
+			in:   new(build),
+			want: &build{Project: "."},
+		},
+		"required_pair": {
+			values: []string{"a", "b"},
+			in:     new(sizeDiff),
+			want:   &sizeDiff{Base: "a", Head: "b"},
+		},
+		"converted": {
+			values: []string{"800", "600"},
+			in:     new(resize),
+			want:   &resize{Width: 800, Height: 600, Scale: 1.0},
+		},
+		"converted_with_optional": {
+			values: []string{"800", "600", "2.5"},
+			in:     new(resize),
+			want:   &resize{Width: 800, Height: 600, Scale: 2.5},
+		},
+		"pointer_left_nil": {
+			values: []string{"log"},
+			in:     new(tail),
+			want:   &tail{File: "log"},
+		},
+		"pointer_set": {
+			values: []string{"log", "10"},
+			in:     new(tail),
+			want:   &tail{File: "log", Lines: ptr(10)},
+		},
+		"settable_list_is_one_argument": {
+			values: []string{"7", "bug,ui"},
+			in:     new(label),
+			want:   &label{Issue: 7, Tags: tags{"bug", "ui"}},
+		},
+		"repeated_takes_the_rest": {
+			values: []string{"run", "A=1", "B=2"},
+			in:     new(env),
+			want:   &env{Command: "run", Vars: []string{"A=1", "B=2"}},
+		},
+		"repeated_takes_none": {
+			values: []string{"run"},
+			in:     new(env),
+			want:   &env{Command: "run"},
+		},
+		"flags_between_arguments": {
+			values: []string{"a", "b"},
+			flags:  map[string][]string{"recursive": {""}},
+			in:     new(copyCmd),
+			want:   &copyCmd{Src: "a", Dst: "b", Mode: "0644", Recursive: true},
+		},
+		"embedded_in_walk_order": {
+			values: []string{"a", "b"},
+			in:     new(embedded),
+			want:   &embedded{Paths: Paths{Src: "a"}, Dst: "b"},
+		},
+		"no_arg_fields_ignore_the_list": {
+			values: []string{"anything", "else"},
+			in:     new(noArgs),
+			want:   new(noArgs),
+		},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.Call(t, newConfig(tc.values, tc.flags).Assign, tc.in).NoError()
+			testingx.Capture(t, tc.in).Equal(tc.want)
+		})
+	}
+}
+
+func TestAssign_errors(t *testing.T) {
+	tcs := map[string]struct {
+		values []string
+		in     interface{}
+		want   string
+	}{
+		"missing_required": {
+			values: []string{"a"},
+			in:     new(sizeDiff),
+			want:   "required value not set: head",
+		},
+		"too_many": {
+			values: []string{"a", "b", "c", "d"},
+			in:     new(sizeDiff),
+			want:   "too many arguments: c d",
+		},
+		"bad_conversion": {
+			values: []string{"800", "abc"},
+			in:     new(resize),
+			want:   `unable to read height: failed to parse "abc"; uint required`,
+		},
+		"repeated_needs_one_when_required": {
+			values: nil,
+			in: new(struct {
+				Files []string `arg:"files" required:"files"`
+			}),
+			want: "required value not set: files",
+		},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.Call(t, newConfig(tc.values, nil).Assign, tc.in).ErrorContains(tc.want)
+		})
+	}
+}
+
+func TestFind(t *testing.T) {
+	testingx.Call(t, Find, new(copyCmd)).Equal([]Arg{
+		{Path: "Src", Name: "src", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Dst", Name: "dst", Type: reflect.TypeFor[string](), Required: true},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+
+	testingx.Call(t, Find, new(env)).Equal([]Arg{
+		{Path: "Command", Name: "command", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Vars", Name: "vars", Type: reflect.TypeFor[[]string](), Repeated: true},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestFind_invalid(t *testing.T) {
+	tcs := map[string]struct {
+		in   interface{}
+		want string
+	}{
+		"optional_before_required": {
+			in: new(struct {
+				A string `arg:"a"`
+				B string `arg:"b" required:"b"`
+			}),
+			want: `required argument "b" follows optional argument "a"`,
+		},
+		"repeated_not_last": {
+			in: new(struct {
+				A []string `arg:"a"`
+				B string   `arg:"b"`
+			}),
+			want: `repeated argument "a" must be the last argument, but "b" follows it`,
+		},
+		"not_settable": {
+			in: new(struct {
+				A map[string]string `arg:"a"`
+			}),
+			want: `"map[string]string" can't set from string`,
+		},
+	}
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			testingx.PanicsAs[string](t, nil, Find, tc.in).Contains(tc.want)
+		})
+	}
+}
+
+func ptr[T any](v T) *T {
+	return &v
+}

@@ -1,0 +1,148 @@
+package args
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/pasataleo/go-config/pkg/config"
+	"github.com/pasataleo/go-errorsx/pkg/errorsx"
+	"github.com/pasataleo/go-reflectx/pkg/reflectx"
+)
+
+const Key = "args"
+
+var (
+	_ config.Source   = (*Source)(nil)
+	_ config.Finisher = (*Source)(nil)
+)
+
+type Source struct {
+	values []string
+}
+
+type Arg struct {
+	Path     string
+	Name     string
+	Type     reflect.Type
+	Required bool
+	Repeated bool
+}
+
+type progress struct {
+	next     int
+	repeated bool
+}
+
+func NewSource(values []string) *Source {
+	return &Source{values: values}
+}
+
+func (s *Source) Name() string {
+	return "args"
+}
+
+func (s *Source) Find(_ *config.Config, path reflectx.Path, value reflect.Value, field reflect.StructField) (interface{}, error) {
+	name, ok := field.Tag.Lookup("arg")
+	if !ok {
+		return nil, nil
+	}
+	_, required := field.Tag.Lookup("required")
+	arg := Arg{
+		Path:     path.String(),
+		Name:     name,
+		Type:     value.Type(),
+		Required: required,
+		Repeated: config.IsRepeated(value.Type()),
+	}
+	if !config.CanSetStrings(value.Type()) {
+		return arg, errorsx.Annotate(errorsx.Newf(errorsx.Unknown, nil, "%q can't set from string", value.Type().String()), "path", path)
+	}
+	return arg, nil
+}
+
+func (s *Source) Assign(cfg *config.Config, path reflectx.Path, value reflect.Value, field reflect.StructField) (bool, error) {
+	name, ok := field.Tag.Lookup("arg")
+	if !ok {
+		return false, nil
+	}
+
+	values := s.claim(stateOf(cfg), config.IsRepeated(field.Type))
+	if len(values) == 0 {
+		return false, nil
+	}
+
+	err := config.SetStrings(value, values)
+	if err == nil {
+		return true, nil
+	}
+	var errs error
+	for _, err := range errorsx.Errors(err) {
+		errs = errorsx.Append(errs, errorsx.Annotate(errorsx.Newf(config.InvalidValue, nil, "unable to read %s: %s", name, err), "path", path))
+	}
+	return true, errs
+}
+
+func (s *Source) Finish(cfg *config.Config) error {
+	state, ok := cfg.Data()[Key].(*progress)
+	if !ok || state.repeated || state.next >= len(s.values) {
+		return nil
+	}
+	return errorsx.Newf(config.InvalidValue, nil, "too many arguments: %s", strings.Join(s.values[state.next:], " "))
+}
+
+func (s *Source) claim(state *progress, repeated bool) []string {
+	start := min(state.next, len(s.values))
+	if repeated {
+		state.next = len(s.values)
+		state.repeated = true
+		return s.values[start:]
+	}
+	state.next++
+	return s.values[start:min(state.next, len(s.values))]
+}
+
+func stateOf(cfg *config.Config) *progress {
+	state, ok := cfg.Data()[Key].(*progress)
+	if !ok {
+		state = new(progress)
+		cfg.Data()[Key] = state
+	}
+	return state
+}
+
+func Find(v interface{}) []Arg {
+	source := new(Source)
+	cfg := config.New(source)
+	var found []Arg
+	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {
+		arg, err := source.Find(cfg, path, value, field)
+		if arg != nil {
+			found = append(found, arg.(Arg))
+		}
+		return err
+	})
+	if err != nil {
+		panic(fmt.Sprintf("%-v", err))
+	}
+	if err := validate(found); err != nil {
+		panic(err.Error())
+	}
+	return found
+}
+
+func validate(found []Arg) error {
+	for i, arg := range found {
+		if arg.Repeated && i < len(found)-1 {
+			return fmt.Errorf("repeated argument %q must be the last argument, but %q follows it", arg.Name, found[i+1].Name)
+		}
+		if arg.Required && i > 0 && !found[i-1].Required {
+			return fmt.Errorf("required argument %q follows optional argument %q", arg.Name, found[i-1].Name)
+		}
+	}
+	return nil
+}
+
+func Assign(values []string, v interface{}) error {
+	return config.Assign(NewSource(values), v)
+}
