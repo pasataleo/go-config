@@ -2,7 +2,7 @@ github.com/pasataleo/go-colour v0.1.0 h1:opkRCqIc7fOmplO8gNbwmAZ/+dePv6HQMcNj7IA
 github.com/pasataleo/go-colour v0.1.0/go.mod h1:ICaTBjPeIGf5LB6RpKwGq9NIsUjgf7A/+w0SxWEmYhg=
 github.com/pasataleo/go-errorsx v0.1.1-0.20261026164359-7e859e347e49 h1:ywGYoCe2fMUxu/aJbQ8TMJYzyfyPR7qMWsuHVSHKG+k=
 github.com/pasataleo/go-errorsx v0.1.1-0.20261026164359-7e859e347e49/go.mod h1:MN0UXEx7Jh3nE68dweYIOP13Qdo3wMNCDKLGTSnjc2Y=
-github.com/pasataleo/go-reflectx v0.1.1-0.20261209083620-a859a151acd3 h1:TjgJhi67WWQvd1A0p24KLCbVuJjl4WymlHqrXrCbHKU=
-github.com/pasataleo/go-reflectx v0.1.1-0.20261209083620-a859a151acd3/go.mod h1:+k6+WTxSjqZ5nYe4IiZi646lB9k+Ufvz00mL2c5m0Es=
+github.com/pasataleo/go-reflectx v0.1.1-0.20261209103830-983d57d69719 h1:DsyBg6u3lw2SEbxwIT+tzofPDP5y+MHcB7LyE0lc9uY=
+github.com/pasataleo/go-reflectx v0.1.1-0.20261209103830-983d57d69719/go.mod h1:+k6+WTxSjqZ5nYe4IiZi646lB9k+Ufvz00mL2c5m0Es=
 github.com/pasataleo/go-testingx v0.1.1-0.20261111132723-d87d4f343707 h1:XokZCohG+EQGU8yGXeaP8oQfmTTmtC6H8D0ocNMj7lA=
 github.com/pasataleo/go-testingx v0.1.1-0.20261111132723-d87d4f343707/go.mod h1:kYjt51puOFN8o0Xfb6q7qnobR61twDM0r8PF8vsBq/k=
