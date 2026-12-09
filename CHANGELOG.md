@@ -2,7 +2,7 @@
 
 ## FEATURES
 
-- Optional source interfaces: `DynamicSource` scopes a source to a field and everything below it, `Starter` and `Finisher` run at the start and end of an `Assign`, and `AdditionalTargets` reports structs a source brings along, with `Config.Data` for sources to share state during one `Assign`.
+- Optional source interfaces: `DynamicSource` scopes a source to a field and everything below it, `Starter` and `Finisher` run at the start and end of an `Assign`, `AdditionalTargets` reports structs a source brings along, and `FindChecker` checks the fields `Find` found together, with `Config.Data` for sources to share state during one `Assign`.
 - `oneof` source: required fields tagged `oneof:"<group>"` are alternatives, and exactly one in each group must be set, failing with the new `config.ConflictingValues` when several are.
 - `inject.Source.Register` queues modules to install at the start of every `Assign`.
 - `inject.Get`, `inject.GetTag`, `inject.TryGet` and `inject.TryGetTag` read a binding back without a field.
