@@ -10,6 +10,7 @@
 
 ## IMPROVEMENTS
 
+- `encoding.TextUnmarshaler` types and `time.Duration` can be set from flags, environment variables and defaults.
 - `inject` bindings are scoped to the struct that installed them, and shadow bindings from further out.
 - A module is installed wherever the walk reaches it, once per `Assign`: through a binding, an interface-typed field, or a value-receiver `Install`, with a nil module field skipped.
 - `config.Assign` honours `DynamicSource`, `Starter` and `Finisher`, as `Config.Assign` does.
