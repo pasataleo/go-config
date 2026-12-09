@@ -408,3 +408,49 @@ func TestConfigFind(t *testing.T) {
 			})
 	})
 }
+
+type resolvingModule struct {
+	Debug *bool `flag:"debug"`
+	calls []string
+}
+
+func (m *resolvingModule) Resolve() error {
+	m.calls = append(m.calls, "resolve")
+	if m.Debug == nil {
+		m.Debug = new(bool)
+	}
+	return nil
+}
+
+func (m *resolvingModule) Install(s *inject.Source) error {
+	m.calls = append(m.calls, "install")
+	s.Bind(*m.Debug, "debug")
+	return nil
+}
+
+func TestConfigAssignResolve(t *testing.T) {
+	t.Run("bound_module_resolves_once_before_install", func(t *testing.T) {
+		module := new(resolvingModule)
+		injector := inject.New()
+		injector.Bind(module, "module")
+		in := &struct {
+			Module *resolvingModule `inject:"module"`
+			Debug  bool             `inject:"debug"`
+		}{}
+
+		testingx.Call(t, config.New(injector, flags.NewSource(nil)).Assign, in).NoError()
+		testingx.Capture(t, module.calls).Equal([]string{"resolve", "install"})
+	})
+
+	t.Run("registered_module_resolves_once_before_install", func(t *testing.T) {
+		module := new(resolvingModule)
+		injector := inject.New()
+		injector.Register(module)
+		in := &struct {
+			Debug bool `inject:"debug"`
+		}{}
+
+		testingx.Call(t, config.New(injector, flags.NewSource(nil)).Assign, in).NoError()
+		testingx.Capture(t, module.calls).Equal([]string{"resolve", "install"})
+	})
+}

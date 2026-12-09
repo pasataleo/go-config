@@ -9,6 +9,7 @@
 - `inject` error codes: `NotBound`, `TypeMismatch`, `ModuleCycle` and `InvalidModule`.
 - Slice fields of settable elements take every value of a repeated flag, a comma-separated `default`, and need at least one value when `required`.
 - `args` source: positional arguments via the `arg` struct tag.
+- `config.Resolver`: a struct's `Resolve` method is called once its fields are assigned, innermost first.
 
 ## IMPROVEMENTS
 
@@ -45,6 +46,7 @@ Functionality that will be removed in a future release.
 - `inject.Source.Register` panics on any source other than the one `inject.New` returned.
 - `flags.Parse` takes the known flags as a second argument.
 - A boolean flag takes a value only as `--flag=value`: `--flag false` leaves `false` as a positional argument.
+- `Assign` calls the `Resolve() error` method of any struct it walks, including ones that already had such a method.
 
 ## UPGRADE NOTES
 

@@ -92,6 +92,10 @@ type AdditionalTargets interface {
 	AdditionalTargets() []interface{}
 }
 
+type Resolver interface {
+	Resolve() error
+}
+
 // Config holds an ordered list of sources for populating struct fields.
 // Sources are consulted in order, with earlier sources taking priority.
 type Config struct {
@@ -101,6 +105,8 @@ type Config struct {
 	// by the Assigns nested inside it. It is nil on the Config the caller
 	// built, which is how Assign tells the outermost walk from a nested one.
 	data map[string]any
+
+	resolved map[any]bool
 }
 
 // Data is where sources share what they learn during one Assign, keyed by
@@ -129,8 +135,9 @@ func New(sources ...Source) *Config {
 // over that field and everything below it.
 func (config *Config) enter(path reflectx.Path) (*Config, error) {
 	scoped := &Config{
-		sources: make([]Source, len(config.sources)),
-		data:    config.data,
+		sources:  make([]Source, len(config.sources)),
+		data:     config.data,
+		resolved: config.resolved,
 	}
 
 	var errs error
@@ -213,6 +220,7 @@ func (config *Config) Assign(v interface{}) error {
 	}
 	if outermost {
 		root.data = map[string]any{}
+		root.resolved = map[any]bool{}
 	}
 	if err := root.start(); err != nil {
 		return err
@@ -223,13 +231,20 @@ func (config *Config) Assign(v interface{}) error {
 			return data.(*Config).enter(path)
 		},
 		Visit: func(path reflectx.Path, value reflect.Value, field reflect.StructField, data interface{}) error {
-			return data.(*Config).assign(path, value, field)
+			scoped := data.(*Config)
+			if err := scoped.assign(path, value, field); err != nil {
+				return err
+			}
+			return scoped.resolve(path, value)
 		},
 	}
 
 	// Finish runs even when the walk failed, so that a problem spanning fields
 	// is reported alongside the ones found in them, as each field's own are.
 	errs := walker.Walk(v, root)
+	if errs == nil {
+		errs = root.resolve(nil, reflect.ValueOf(v))
+	}
 	if outermost {
 		if err := root.finish(); err != nil {
 			errs = errorsx.Append(errs, err)
@@ -305,6 +320,34 @@ func (config *Config) assign(path reflectx.Path, value reflect.Value, field refl
 		}
 	}
 	return errs
+}
+
+func (config *Config) resolve(path reflectx.Path, value reflect.Value) error {
+	target, ok := resolvable(value)
+	if !ok || config.resolved[target] {
+		return nil
+	}
+	config.resolved[target] = true
+
+	err := target.Resolve()
+	if err == nil || len(path) == 0 {
+		return err
+	}
+	return errorsx.Annotate(err, "path", path)
+}
+
+func resolvable(value reflect.Value) (Resolver, bool) {
+	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		if value.IsNil() {
+			return nil, false
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct || !value.CanAddr() {
+		return nil, false
+	}
+	resolver, ok := value.Addr().Interface().(Resolver)
+	return resolver, ok
 }
 
 // Find queries a single source for every exported field in v and returns a map

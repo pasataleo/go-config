@@ -17,3 +17,9 @@ A source is handed one field at a time and never sees the struct, so `args` can'
 Counting is why `args` has to come before any source that could claim an `arg` field: a field claimed before `args` sees it is never counted, and every later argument would shift by one.
 
 `args.Find` walks the struct itself rather than going through `config.Find`, because `config.Find` returns a map and the order is the whole point. It is also where the shape of the arguments is checked, since it is the one place that sees them all together: a program building its usage line calls it before any `Assign`.
+
+## Resolve
+
+`Resolve` runs from the walk's `Visit`, after the field's sources, so it sees the value a source may have put there, such as a module `inject` bound. The walk skips a field's `Visit` when one of its children failed, which is what keeps a half-populated struct from being resolved. The struct passed to `Assign` has no field of its own, so it is resolved once the walk finishes without errors.
+
+A struct can be reached by more than one walk: `inject` populates a bound module with a nested `Assign`, which resolves the module as its root, and the outer walk then visits the field holding it. The `Config` keeps a set of what it has resolved, shared by every walk nested in one outermost `Assign`, and each struct is resolved once.

@@ -58,6 +58,37 @@ A source that implements `config.Finisher` is given a `Finish` once per `Assign`
 
 `Find` calls none of them, so it stays read-only.
 
+#### Resolving a struct after it is assigned
+
+A struct whose pointer implements `config.Resolver` has its `Resolve() error` called once its fields have all been assigned. It is for rules that span the struct's fields and belong to the program rather than to any source: filling in what one field's value implies for another, or rejecting a combination that doesn't fit.
+
+```go
+type BuildFlags struct {
+    NoTinyGo  bool  `flag:"no-tinygo"`
+    Debug     *bool `flag:"debug"`
+    PanicTrap *bool `flag:"panic-trap"`
+}
+
+func (f *BuildFlags) Resolve() error {
+    if !f.NoTinyGo {
+        return nil
+    }
+    if f.Debug != nil && !*f.Debug {
+        return errors.New("--no-tinygo needs --debug")
+    }
+    f.Debug = ptr(true)
+    return nil
+}
+```
+
+Every command that embeds `BuildFlags` gets the check without calling it.
+
+- Structs are resolved innermost first: a nested or embedded struct before the struct containing it, and the struct passed to `Assign` last. An outer `Resolve` sees its parts already resolved.
+- `Resolve` is called on the value a field holds once every source has assigned it, so a module that `inject` bound to a field is resolved, and it is resolved before its `Install`.
+- Each struct is resolved at most once per `Assign`, however many walks reach it.
+- An error from `Resolve` joins the walk's other errors, annotated with the struct's path, and is reported before `Finish` runs. A struct whose own fields failed is not resolved, and nor is anything containing it.
+- `Find` never calls `Resolve`.
+
 A source implementing `config.AdditionalTargets` brings structs of its own to be populated, beyond the one passed to `Assign`. A module registered on an inject `Source` is such a struct: it holds flags and environment variables like any other, but nothing the caller owns points at it. `Find` does not walk them — it reports the one struct it is given, so a caller building help text calls `Find` on each additional target as well and merges:
 
 ```go
