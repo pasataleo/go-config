@@ -323,14 +323,14 @@ type socketModule struct {
 
 func (m *socketModule) Install(*inject.Source) error { return nil }
 
-func TestFindAll(t *testing.T) {
+func TestFind_modules(t *testing.T) {
 	injector := inject.New()
 	injector.Register(new(pipeModule), new(socketModule))
 	in := &struct {
 		Pipe bool `flag:"verbose"`
 	}{}
 
-	testingx.Call(t, FindAll, in, injector).Equal(map[string]Flag{
+	testingx.Call(t, Find, in, injector).Equal(map[string]Flag{
 		"Pipe":     {Name: "verbose", Type: reflect.TypeFor[bool]()},
 		"0.Pipe":   {Name: "pipe", Type: reflect.TypeFor[bool]()},
 		"1.Socket": {Name: "socket", Type: reflect.TypeFor[string]()},
@@ -338,12 +338,12 @@ func TestFindAll(t *testing.T) {
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 }
 
-func TestFindAll_config(t *testing.T) {
+func TestFind_config(t *testing.T) {
 	injector := inject.New()
 	injector.Register(new(pipeModule))
 	in := &struct{}{}
 
-	testingx.Call(t, FindAll, in, config.New(injector)).Equal(map[string]Flag{
+	testingx.Call(t, Find, in, config.New(injector)).Equal(map[string]Flag{
 		"0.Pipe": {Name: "pipe", Type: reflect.TypeFor[bool]()},
 	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
 		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
@@ -353,7 +353,7 @@ func TestParse_moduleBooleanLeavesArgument(t *testing.T) {
 	injector := inject.New()
 	injector.Register(new(pipeModule))
 
-	remaining, values := Parse([]string{"--pipe", "serve"}, FindAll(&struct{}{}, injector))
+	remaining, values := Parse([]string{"--pipe", "serve"}, Find(&struct{}{}, injector))
 	testingx.Capture(t, []interface{}{remaining, values}).Equal([]interface{}{
 		[]string{"serve"}, map[string][]string{"pipe": {""}},
 	})
@@ -364,5 +364,44 @@ func TestValidate_moduleFlags(t *testing.T) {
 	injector.Register(new(socketModule))
 
 	source := NewSource(map[string][]string{"socket": {"/tmp/s"}})
-	testingx.Call(t, source.Validate, FindAll(&struct{}{}, injector)).Equal(map[string]string{})
+	testingx.Call(t, source.Validate, Find(&struct{}{}, injector)).Equal(map[string]string{})
+}
+
+type debugModule struct {
+	Debug string `flag:"debug"`
+}
+
+func (m *debugModule) Install(*inject.Source) error { return nil }
+
+func TestFind_booleanDisagreement(t *testing.T) {
+	testingx.PanicsAs[string](t, nil, Find, &struct {
+		A bool   `flag:"debug"`
+		B string `flag:"debug"`
+	}{}).Equal("A and B both read --debug, but only A is a boolean")
+}
+
+func TestFind_moduleBooleanDisagreement(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(debugModule))
+
+	testingx.PanicsAs[string](t, nil, Find, &struct {
+		Debug bool `flag:"debug"`
+	}{}, injector).Equal("0.Debug and Debug both read --debug, but only Debug is a boolean")
+}
+
+func TestFind_sharedFlagsAgree(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(debugModule))
+
+	testingx.Call(t, Find, &struct {
+		Debug string `flag:"debug"`
+		Count int    `flag:"count"`
+		Again string `flag:"count"`
+	}{}, injector).Equal(map[string]Flag{
+		"Debug":   {Name: "debug", Type: reflect.TypeFor[string]()},
+		"Count":   {Name: "count", Type: reflect.TypeFor[int]()},
+		"Again":   {Name: "count", Type: reflect.TypeFor[string]()},
+		"0.Debug": {Name: "debug", Type: reflect.TypeFor[string]()},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
 }

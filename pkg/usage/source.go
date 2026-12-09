@@ -31,8 +31,10 @@ func (s *Source) Assign(_ *config.Config, path reflectx.Path, value reflect.Valu
 
 // Find returns a map from field path to the usage description string, based on
 // the "usage" struct tag.
-func Find(v interface{}) map[string]string {
-	found := config.Find(new(Source), v)
+// It also finds them in every struct the sources bring along, as config.Find
+// does.
+func Find(v interface{}, sources ...config.AdditionalTargets) map[string]string {
+	found := config.Find(new(Source), v, sources...)
 	f := make(map[string]string, len(found))
 	for k, v := range found {
 		f[k] = v.(string)

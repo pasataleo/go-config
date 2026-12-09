@@ -696,7 +696,8 @@ func read(r resolver, target reflect.Value) {
 }
 
 // Find returns a map from field path to the Match that describes how the field
-// would be injected.
+// would be injected, including the fields of the modules registered on source,
+// as config.Find finds them.
 func Find(source *Source, v interface{}) map[string]Match {
 	found := config.Find(source, v)
 	f := make(map[string]Match, len(found))

@@ -62,8 +62,10 @@ func defaultValues(t reflect.Type, tag string) []string {
 
 // Find returns a map from field path to the default value string that would be
 // used to populate it, based on the "default" struct tag.
-func Find(v interface{}) map[string]string {
-	found := config.Find(new(Source), v)
+// It also finds them in every struct the sources bring along, as config.Find
+// does.
+func Find(v interface{}, sources ...config.AdditionalTargets) map[string]string {
+	found := config.Find(new(Source), v, sources...)
 	f := make(map[string]string, len(found))
 	for k, v := range found {
 		f[k] = v.(string)

@@ -114,31 +114,42 @@ func (s *Source) Validate(flags map[string]Flag) map[string]string {
 
 // Find returns a map from field path to the flag name that would be used to
 // populate it, based on the "flag" struct tag.
-func Find(v interface{}) map[string]Flag {
-	found := config.Find(new(Source), v)
+// It also finds them in every struct the sources bring along, as config.Find
+// does.
+func Find(v interface{}, sources ...config.AdditionalTargets) map[string]Flag {
+	found := config.Find(new(Source), v, sources...)
 	f := make(map[string]Flag, len(found))
 	for k, v := range found {
 		f[k] = v.(Flag)
 	}
+	if err := booleansAgree(f); err != nil {
+		panic(err.Error())
+	}
 	return f
 }
 
-// FindAll is Find for v and every struct the given sources bring along
-// themselves, such as the modules registered on an inject Source. A module's
-// paths start with its index among those structs, so they can't collide with
-// v's or each other's.
-func FindAll(v interface{}, sources ...config.AdditionalTargets) map[string]Flag {
-	found := Find(v)
-	index := 0
-	for _, source := range sources {
-		for _, target := range source.AdditionalTargets() {
-			for path, flag := range Find(target) {
-				found[fmt.Sprintf("%d.%s", index, path)] = flag
+func booleansAgree(found map[string]Flag) error {
+	first := make(map[string]string)
+	for _, path := range slices.Sorted(maps.Keys(found)) {
+		flag := found[path]
+		other, seen := first[flag.Name]
+		if !seen {
+			first[flag.Name] = path
+			continue
+		}
+		if isBoolean(found[other]) != isBoolean(flag) {
+			boolean := other
+			if isBoolean(flag) {
+				boolean = path
 			}
-			index++
+			return fmt.Errorf("%s and %s both read --%s, but only %s is a boolean", other, path, flag.Name, boolean)
 		}
 	}
-	return found
+	return nil
+}
+
+func isBoolean(flag Flag) bool {
+	return flag.Type != nil && reflectx.UnpackType(flag.Type).Kind() == reflect.Bool
 }
 
 // Assign populates the exported fields of v from the parsed flag values, using

@@ -8,6 +8,7 @@ import (
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-config/pkg/defaults"
 	"github.com/pasataleo/go-config/pkg/flags"
+	"github.com/pasataleo/go-config/pkg/inject"
 	"github.com/pasataleo/go-config/pkg/required"
 	reflectx "github.com/pasataleo/go-reflectx/pkg/reflectx/testing"
 	"github.com/pasataleo/go-testingx/pkg/diff"
@@ -311,7 +312,14 @@ func TestFind_invalid(t *testing.T) {
 				A string `arg:"0"`
 				B string `arg:"0"`
 			}),
-			want: `arguments "a" and "b" both take index 0`,
+			want: `A and B both take argument 0, but name it "a" and "b"`,
+		},
+		"same_index_different_shapes": {
+			in: new(struct {
+				A string   `arg:"0;files"`
+				B []string `arg:"0;files"`
+			}),
+			want: `A and B both take argument "files", but only B takes the arguments after it`,
 		},
 		"no_index": {
 			in: new(struct {
@@ -387,4 +395,55 @@ func TestAssign_sharedIndex(t *testing.T) {
 
 	testingx.Call(t, newConfig(NewSource([]string{"a"}), nil).Assign, in).NoError()
 	testingx.Capture(t, []string{in.Src, in.Again}).Equal([]string{"a", "a"})
+}
+
+type targetModule struct {
+	Target string `arg:"0;base"`
+	Extra  string `arg:"2" required:"extra"`
+}
+
+func (m *targetModule) Install(*inject.Source) error { return nil }
+
+func TestFind_modules(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(targetModule))
+
+	testingx.Call(t, Find, new(sizeDiff), injector).Equal([]Arg{
+		{Path: "Base", Index: 0, Name: "base", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "Head", Index: 1, Name: "head", Type: reflect.TypeFor[string](), Required: true},
+		{Path: "0.Extra", Index: 2, Name: "extra", Type: reflect.TypeFor[string](), Required: true},
+	}, diff.WithDiffer(new(reflectx.TypeDiffer)),
+		diff.WithRenderOpts(render.NewOpts(t, render.WithRenderer(new(reflectx.TypeRenderer)))))
+}
+
+func TestFind_moduleLeavesAGap(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(targetModule))
+
+	testingx.PanicsAs[string](t, nil, Find, new(struct{}), injector).Contains(`argument "extra" takes index 2, but no argument takes index 1`)
+}
+
+func TestAssign_modules(t *testing.T) {
+	mod := new(targetModule)
+	injector := inject.New()
+	injector.Register(mod)
+	source := NewSource([]string{"a", "b", "c", "d"})
+	in := new(sizeDiff)
+
+	testingx.Call(t, config.New(source, injector, new(required.Source)).Assign, in).NoError()
+	testingx.Capture(t, []string{in.Base, in.Head, mod.Target, mod.Extra}).Equal([]string{"a", "b", "a", "c"})
+	testingx.Capture(t, source.Validate(Find(in, injector))).Equal([]string{"d"})
+}
+
+type misnamedModule struct {
+	Target string `arg:"0"`
+}
+
+func (m *misnamedModule) Install(*inject.Source) error { return nil }
+
+func TestFind_moduleNamesASharedIndexDifferently(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(misnamedModule))
+
+	testingx.PanicsAs[string](t, nil, Find, new(sizeDiff), injector).Contains(`Base and 0.Target both take argument 0, but name it "base" and "target"`)
 }

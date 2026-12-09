@@ -3,6 +3,7 @@ package env
 import (
 	"testing"
 
+	"github.com/pasataleo/go-config/pkg/inject"
 	"github.com/pasataleo/go-testingx/pkg/diff"
 	"github.com/pasataleo/go-testingx/pkg/render"
 	"github.com/pasataleo/go-testingx/pkg/testingx"
@@ -104,4 +105,19 @@ func TestAssign(t *testing.T) {
 				diff.WithRenderOpts(render.NewOpts(t, render.WithSkipUnexported(true))))
 		})
 	}
+}
+
+type hostModule struct {
+	Host string `env:"HOST"`
+}
+
+func (m *hostModule) Install(*inject.Source) error { return nil }
+
+func TestFind_modules(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(hostModule))
+
+	testingx.Call(t, Find, &struct {
+		Port string `env:"PORT"`
+	}{}, injector).Equal(map[string]string{"Port": "PORT", "0.Host": "HOST"})
 }

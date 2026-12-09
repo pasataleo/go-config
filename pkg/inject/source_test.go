@@ -694,20 +694,12 @@ func TestAdditionalTargets(t *testing.T) {
 		testingx.Capture(t, config.New(s).AdditionalTargets()).Equal([]interface{}(nil))
 	})
 
-	t.Run("a_targets_own_fields_can_be_found", func(t *testing.T) {
+	t.Run("find_reports_the_modules_fields", func(t *testing.T) {
 		s := New()
 		s.Bind("counted", "counted-name")
 		s.Register(&countingModule{})
 
-		// The module is wired to the injector, so nothing the caller owns points
-		// at it - this is the only way to report the fields it contributes.
-		found := map[string]Match{}
-		for _, target := range config.New(s).AdditionalTargets() {
-			for path, match := range Find(s, target) {
-				found[path] = match
-			}
-		}
-		testingx.Capture(t, found).Equal(map[string]Match{"Name": {Tag: "counted-name"}})
+		testingx.Call(t, Find, s, &struct{}{}).Equal(map[string]Match{"0.Name": {Tag: "counted-name"}})
 	})
 }
 

@@ -181,3 +181,63 @@ func (f *findData) Find(cfg *Config, _ reflectx.Path, _ reflect.Value, _ reflect
 	*f.data = cfg.Data()
 	return nil, nil
 }
+
+type extras struct {
+	targets []interface{}
+}
+
+func (e *extras) Name() string {
+	return "extras"
+}
+
+func (e *extras) Find(_ *Config, path reflectx.Path, _ reflect.Value, _ reflect.StructField) (interface{}, error) {
+	return path.String(), nil
+}
+
+func (e *extras) Assign(*Config, reflectx.Path, reflect.Value, reflect.StructField) (bool, error) {
+	return false, nil
+}
+
+func (e *extras) AdditionalTargets() []interface{} {
+	return e.targets
+}
+
+func TestFind_additionalTargets(t *testing.T) {
+	cfg := New(&extras{targets: []interface{}{new(target), &struct{ A string }{}}})
+
+	testingx.Call(t, cfg.Find, &struct{ A string }{}).Equal(map[string]map[string]interface{}{
+		"A":   {"extras": "A"},
+		"0.A": {"extras": "A"},
+		"0.B": {"extras": "B"},
+		"1.A": {"extras": "A"},
+	})
+}
+
+func TestFind_noAdditionalTargets(t *testing.T) {
+	cfg := New(new(extras))
+
+	testingx.Call(t, cfg.Find, new(target)).Equal(map[string]map[string]interface{}{
+		"A": {"extras": "A"},
+		"B": {"extras": "B"},
+	})
+}
+
+func TestFind_sourceAdditionalTargets(t *testing.T) {
+	source := &extras{targets: []interface{}{new(target)}}
+
+	testingx.Call(t, Find, source, &struct{ A string }{}).Equal(map[string]interface{}{
+		"A":   "A",
+		"0.A": "A",
+		"0.B": "B",
+	})
+}
+
+func TestFind_givenAdditionalTargets(t *testing.T) {
+	given := &extras{targets: []interface{}{&struct{ C string }{}}}
+
+	testingx.Call(t, Find, &extras{targets: []interface{}{new(target)}}, &struct{}{}, given).Equal(map[string]interface{}{
+		"0.A": "A",
+		"0.B": "B",
+		"1.C": "C",
+	})
+}

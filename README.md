@@ -43,9 +43,10 @@ Sources are tried in order — the first source that provides a value for a fiel
 Core package. Defines the `Source` interface and the `Config` type that composes sources with priority ordering.
 
 - `config.New(sources ...Source)` — create a config with ordered sources
-- `config.Find(source, v)` — query a single source for all fields
+- `config.Find(source, v, sources...)` — query a single source for all fields of `v` and of the structs `source` and `sources` bring along
 - `config.Assign(source, v)` — populate fields from a single source
 - `config.FilterBySource[T](found, name)` — filter `Find` results by source name
+- `cfg.Find(v)` — query every source for every field of `v` and of the structs the sources bring along
 - `cfg.AdditionalTargets()` — the structs the sources bring along themselves, ready to pass to `Find` or `Assign`
 
 A source that also implements `config.DynamicSource` is given an `Enter` on the way down, before a field's children are walked, and returns the `Source` to stand in for itself over that field and everything below it. That is how `inject` scopes bindings to the struct they were installed in.
@@ -90,19 +91,16 @@ Every command that embeds `BuildFlags` gets the check without calling it.
 - An error from `Resolve` joins the walk's other errors, annotated with the struct's path, and is reported before `Finish` runs. A struct whose own fields failed is not resolved, and nor is anything containing it.
 - `Find` never calls `Resolve`.
 
-A source implementing `config.AdditionalTargets` brings structs of its own to be populated, beyond the one passed to `Assign`. A module registered on an inject `Source` is such a struct: it holds flags and environment variables like any other, but nothing the caller owns points at it. `Find` does not walk them — it reports the one struct it is given, so a caller building help text calls `Find` on each additional target as well and merges:
+A source implementing `config.AdditionalTargets` brings structs of its own to be populated, beyond the one passed to `Assign`. A module registered on an inject `Source` is such a struct: it holds flags and environment variables like any other, but nothing the caller owns points at it. `cfg.Find` finds their fields along with those of the struct it is given, so help text built from it covers every module. Their paths start with the target's index, as `0.Host`, so two modules with a field of the same name both appear:
 
 ```go
 found := cfg.Find(&app)
-for _, target := range cfg.AdditionalTargets() {
-    maps.Copy(found, cfg.Find(target))
-}
 ```
 
-For flags, `flags.FindAll` does that merge, and is what `flags.Parse` and `Validate` need in a program with registered modules, so a module's boolean flag doesn't take the argument after it and its flags aren't reported as unknown:
+`config.Find(source, v)` does the same for a single source, so `inject.Find(injector, v)` includes the modules registered on the injector. Each source package's `Find` — `flags`, `env`, `defaults`, `required`, `usage` and `hidden` — has no config to ask, so it takes the sources as optional arguments, as `env.Find(&app, injector)`. `args.Find` doesn't: positions belong to one struct, and a module's arguments would have no place among them. With the injector, `flags.Find` is what `flags.Parse` and `Validate` need in a program with registered modules, so a module's boolean flag doesn't take the argument after it and its flags aren't reported as unknown:
 
 ```go
-remaining, values := flags.Parse(os.Args[1:], flags.FindAll(&app, injector))
+remaining, values := flags.Parse(os.Args[1:], flags.Find(&app, injector))
 ```
 
 ### `flags`
@@ -113,7 +111,7 @@ Parses CLI flags and populates fields via the `flag` struct tag.
 - Boolean negation with `--no-flag`, which takes no value
 - `--` terminates flag parsing
 - `flags.Parse(args, known)` — parse arguments into remaining args and flag values; `known`, from `flags.Find`, says which flags are booleans, so the argument after one stays positional. A flag missing from `known` takes the argument after it as its value
-- `flags.FindAll(v, sources...)` — `flags.Find` for `v` and every struct the sources bring along, such as an injector's registered modules; pass it to `Parse` and `Validate` when modules have flags
+- Fields can share a flag, in one struct or across modules, as long as they agree on whether it is a boolean, since that decides how `flags.Parse` reads the argument after it; `flags.Find` panics otherwise. Their types can otherwise differ: each converts the value itself
 - `flags.NewSource(values)` — create a source from parsed values
 - `source.Validate(flags)` — check for unknown flags
 
@@ -163,9 +161,9 @@ Arguments reuse what flags already have:
 - Arguments past the highest index, which can't happen when that argument is a slice, are not an error to the source. `source.Validate(args.Find(v))` returns them, as `flags.Source.Validate` returns unknown flags, so the program decides: reject them, or read them itself. `args.Assign(values, v)` rejects them, failing with `too many arguments`.
 - The first `--` ends flags, as `flags.Parse` leaves it in the arguments it returns, so it isn't an argument: `app run web -- -v x` gives `web`, `-v` and `x`. A later `--` is an ordinary argument.
 - An argument's position is its index alone, so where the field is declared, and what sits between argument fields, doesn't matter.
-- Assigning is a lookup, as it is for flags, so every `Assign` reads the same arguments: assigning two structs that both declare index 0 gives both the first argument, in either order. Two fields can share an index if they share a name.
-
-`args.Find(v)` returns the arguments in index order, each with its path, index, name, type and whether it is required or repeated. It panics on a struct that can't be parsed unambiguously: a tag that doesn't start with an index, a gap in the indices, two names for one index, an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
+- Assigning is a lookup, as it is for flags, so every `Assign` reads the same arguments: assigning two structs that both declare index 0 gives both the first argument, in either order. Two fields, in the struct or in a module, can share an index if they give it the same name and are both single words or both slices, so a module matches the command with `arg:"0;src"`; `Find` panics otherwise.
+- A module registered on an injector can declare arguments too, as it can flags: it reads the same arguments as the struct being assigned, and `args.Find(v, injector)` adds the ones only it declares to the layout.
+`args.Find(v, sources...)` returns the arguments of `v` and of the structs the sources bring along in index order, each with its path, index, name, type and whether it is required or repeated; a path in a module starts with its index, as `config.Find` gives it. It panics on arguments that can't be parsed unambiguously: a tag that doesn't start with an index, a gap in the indices, two names or shapes for one index, an optional argument before a required one, a slice that isn't the last argument, or a field type that can't be set from a string.
 
 ### `env`
 

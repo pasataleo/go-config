@@ -160,25 +160,39 @@ func wordStarts(runes []rune, i int) bool {
 	return unicode.IsUpper(previous) && i+1 < len(runes) && unicode.IsLower(runes[i+1])
 }
 
-func Find(v interface{}) []Arg {
-	source := new(Source)
-	cfg := config.New(source)
-	var found []Arg
-	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {
-		arg, err := source.Find(cfg, path, value, field)
-		if arg != nil {
-			found = append(found, arg.(Arg))
+func Find(v interface{}, sources ...config.AdditionalTargets) []Arg {
+	found := findIn(v, "")
+	index := 0
+	for _, source := range sources {
+		for _, target := range source.AdditionalTargets() {
+			found = append(found, findIn(target, fmt.Sprintf("%d.", index))...)
+			index++
 		}
-		return err
-	})
-	if err != nil {
-		panic(fmt.Sprintf("%-v", err))
 	}
 	layout, err := layoutOf(found)
 	if err != nil {
 		panic(err.Error())
 	}
 	return layout
+}
+
+func findIn(v interface{}, prefix string) []Arg {
+	source := new(Source)
+	cfg := config.New(source)
+	var found []Arg
+	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {
+		arg, err := source.Find(cfg, path, value, field)
+		if arg != nil {
+			arg := arg.(Arg)
+			arg.Path = prefix + arg.Path
+			found = append(found, arg)
+		}
+		return err
+	})
+	if err != nil {
+		panic(fmt.Sprintf("%-v", err))
+	}
+	return found
 }
 
 func layoutOf(found []Arg) ([]Arg, error) {
@@ -188,7 +202,10 @@ func layoutOf(found []Arg) ([]Arg, error) {
 		if len(layout) > 0 && layout[len(layout)-1].Index == arg.Index {
 			previous := &layout[len(layout)-1]
 			if previous.Name != arg.Name {
-				return nil, fmt.Errorf("arguments %q and %q both take index %d", previous.Name, arg.Name, arg.Index)
+				return nil, fmt.Errorf("%s and %s both take argument %d, but name it %q and %q", previous.Path, arg.Path, arg.Index, previous.Name, arg.Name)
+			}
+			if previous.Repeated != arg.Repeated {
+				return nil, fmt.Errorf("%s and %s both take argument %q, but only %s takes the arguments after it", previous.Path, arg.Path, arg.Name, repeatedOf(*previous, arg).Path)
 			}
 			previous.Required = previous.Required || arg.Required
 			continue
@@ -207,6 +224,13 @@ func layoutOf(found []Arg) ([]Arg, error) {
 		}
 	}
 	return layout, nil
+}
+
+func repeatedOf(a, b Arg) Arg {
+	if a.Repeated {
+		return a
+	}
+	return b
 }
 
 func Assign(values []string, v interface{}) error {

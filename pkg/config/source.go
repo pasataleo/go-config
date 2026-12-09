@@ -87,8 +87,8 @@ type Finisher interface {
 // it, so without this there is no way to ask what fields it has.
 //
 // Find does not walk them. It reports the one struct it is given, and a caller
-// that wants the program's whole field surface - for help text, say - calls
-// Find on each additional target as well and merges the results.
+// that wants the program's whole field surface - for help text, say - gets it
+// from Config.Find, which finds the fields of every additional target too.
 type AdditionalTargets interface {
 	AdditionalTargets() []interface{}
 }
@@ -167,11 +167,19 @@ func (config *Config) enter(path reflectx.Path) (*Config, error) {
 // Unlike Assign, all sources are queried regardless of priority, and neither
 // Start nor Finish is called.
 //
+// It also finds the fields of every struct the sources bring along themselves,
+// as AdditionalTargets reports them. Their paths start with the target's index,
+// as 0.Host, so they can't collide with v's or each other's.
+//
 // Returned value is path -> tag -> value.
 //
 // Note: Find will initialize nil pointer fields in v as a side effect of
 // traversal.
 func (config *Config) Find(v interface{}) map[string]map[string]interface{} {
+	return findWithTargets(v, config.AdditionalTargets(), config.findIn)
+}
+
+func (config *Config) findIn(v interface{}) map[string]map[string]interface{} {
 	found := make(map[string]map[string]interface{})
 	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {
 		var errs error
@@ -261,13 +269,27 @@ func (config *Config) Assign(v interface{}) error {
 // The answer does not depend on a walk having run, so help text does not have
 // to assign anything to be complete.
 func (config *Config) AdditionalTargets() []interface{} {
+	return targetsOf(config.sources)
+}
+
+func targetsOf[S any](sources []S) []interface{} {
 	var targets []interface{}
-	for _, source := range config.sources {
-		if source, ok := source.(AdditionalTargets); ok {
+	for _, source := range sources {
+		if source, ok := any(source).(AdditionalTargets); ok {
 			targets = append(targets, source.AdditionalTargets()...)
 		}
 	}
 	return targets
+}
+
+func findWithTargets[T any](v interface{}, targets []interface{}, find func(interface{}) map[string]T) map[string]T {
+	found := find(v)
+	for index, target := range targets {
+		for path, value := range find(target) {
+			found[fmt.Sprintf("%d.%s", index, path)] = value
+		}
+	}
+	return found
 }
 
 // start gives every Starter its chance to act before the walk visits anything.
@@ -374,10 +396,21 @@ func declaresMethod(t reflect.Type, name string) bool {
 // Note: Find will initialize nil pointer fields in v as a side effect of
 // traversal.
 //
+// It also finds the fields of every struct source and sources bring along
+// themselves, such as the modules registered on an inject Source, with paths
+// starting with the struct's index among them, as Config.Find does.
+//
 // Find never calls Start. Reporting what a program's fields are should not run
 // a Source's side effects, so anything that only exists once a walk has begun -
 // the bindings an inject module installs, say - is not reported here.
-func Find(source Source, v interface{}) map[string]interface{} {
+func Find(source Source, v interface{}, sources ...AdditionalTargets) map[string]interface{} {
+	targets := append(targetsOf([]Source{source}), targetsOf(sources)...)
+	return findWithTargets(v, targets, func(v interface{}) map[string]interface{} {
+		return findOne(source, v)
+	})
+}
+
+func findOne(source Source, v interface{}) map[string]interface{} {
 	cfg := New(source)
 	found := map[string]interface{}{}
 	err := reflectx.Walk(v, nil, func(path reflectx.Path, value reflect.Value, field reflect.StructField, _ interface{}) error {

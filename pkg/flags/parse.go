@@ -1,10 +1,7 @@
 package flags
 
 import (
-	"reflect"
 	"strings"
-
-	"github.com/pasataleo/go-reflectx/pkg/reflectx"
 )
 
 func Parse(args []string, known map[string]Flag) ([]string, map[string][]string) {
@@ -39,7 +36,7 @@ func Parse(args []string, known map[string]Flag) ([]string, map[string][]string)
 func booleanNames(known map[string]Flag) map[string]bool {
 	names := make(map[string]bool, 2*len(known))
 	for _, flag := range known {
-		if flag.Type != nil && reflectx.UnpackType(flag.Type).Kind() == reflect.Bool {
+		if isBoolean(flag) {
 			names[flag.Name] = true
 			names["no-"+flag.Name] = true
 		}

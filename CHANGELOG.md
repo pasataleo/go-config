@@ -9,7 +9,7 @@
 - `inject` error codes: `NotBound`, `TypeMismatch`, `ModuleCycle` and `InvalidModule`.
 - Slice fields of settable elements take every value of a repeated flag, a comma-separated `default`, and need at least one value when `required`.
 - `args` source: positional arguments via the `arg` struct tag, which gives each its index, with `Validate` reporting the ones left over.
-- `flags.FindAll` finds the flags of a struct and of the modules registered on an injector, for `flags.Parse` and `Validate`.
+- `Config.Find`, `config.Find` and `inject.Find` find the fields of the structs sources bring along, such as an injector's modules, and each source package's `Find` takes those sources as optional arguments.
 - `config.Resolver`: a struct's `Resolve` method is called once its fields are assigned, innermost first.
 
 ## IMPROVEMENTS
